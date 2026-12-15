@@ -37,9 +37,10 @@ test('unavailable PID, native binding and denied grant never forward', async () 
 });
 
 test('Desktop failure code survives private IPC without parsing display text', async () => {
-  const transport = Object.assign(new EventEmitter(), { connected: true, send(message: {requestId: number}, callback: (error: Error | null) => void) {
+  const emitter = new EventEmitter();
+  const transport = Object.assign(emitter, { connected: true, send(message: {requestId: number}, callback: (error: Error | null) => void) {
     callback(null);
-    this.emit('message', { type: 'window-activated', requestId: message.requestId, errorCode: 'focus-denied', error: 'any localized text' });
+    emitter.emit('message', { type: 'window-activated', requestId: message.requestId, errorCode: 'focus-denied', error: 'any localized text' });
   } });
   const caller = windowActivation(transport);
   try {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-pet",
-  "version": "0.3.8-local.1",
+  "version": "0.4.14-local.1",
   "private": true,
   "description": "DS Pet 桌面宠物：桌面动画、聊天和独立设置页面。",
   "type": "module",
@@ -8,30 +8,56 @@
   "icon": "assets/logo.png",
   "main": "lib/index.js",
   "exports": {
-    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
-    "./client": { "types": "./lib/types/client/index.d.ts", "default": "./lib/client.js" },
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./assets/logo.png",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "runtime", "assets", "locale", "cordis.patch.yml", "README.md"],
+  "files": [
+    "lib",
+    "runtime",
+    "assets",
+    "locale",
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
   "scripts": {
     "bundle": "tsdown",
     "build:desktop-core": "node scripts/build-desktop-core.mjs",
     "build": "pnpm run bundle && pnpm run build:desktop-core",
-    "test": "node --experimental-strip-types --import ./scripts/test-register.mjs --test src/**/*.test.ts",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "lint": "eslint .",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "watch": "tsdown --watch",
     "ensure:electron": "node scripts/ensure-electron.mjs",
     "start:desktop": "node scripts/start-desktop.mjs",
     "standalone": "node lib/standalone.js",
-    "test:ui": "node --test scripts/tests/*.test.mjs"
+    "dev:mock": "node scripts/dev/mock-server.mjs",
+    "dev:subpath": "node scripts/dev/subpath-proxy.mjs",
+    "check:openapi": "node scripts/check-openapi.mjs",
+    "test": "node --experimental-strip-types --import ./scripts/test-register.mjs --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "types": "node scripts/gen-types.mjs",
+    "lint": "eslint .",
+    "check:cycles": "node scripts/check-import-cycles.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:ui": "node --test scripts/tests/*.test.mjs",
+    "test:scripts": "node --test scripts/tests/autostart.test.mjs scripts/tests/flight-broadcast.test.mjs scripts/tests/linux-activate.test.mjs scripts/tests/packaged-dpi-probe-entry.test.mjs scripts/tests/range.test.mjs scripts/tests/user-data.test.mjs scripts/tests/x11-pointer.test.mjs scripts/tests/x11-taskbar.test.mjs",
+    "check:runtime": "eslint --config eslint.runtime.config.js runtime"
   },
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "dependencies": {
+    "@andresaya/edge-tts": "^1.9.1",
     "@anthropic-ai/sdk": "0.135.0",
     "@electron-internal/extract-zip": "^1.0.5",
     "@electron/get": "^5.1.0",
@@ -42,29 +68,45 @@
     "koffi": "^2.15.2"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": { "inject": ["@deepseek-ai/dsh-client-connection"], "platform": "web" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-connection"
+      ],
+      "platform": "web"
+    }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.4",
-    "@deepseek-ai/dsh-agent-default-model": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-client-connection": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-primitives": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-commands": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-credentials": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-home-paths": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.0-rc.1",
-    "@deepseek-ai/dsh-llm": "^0.2.0-rc.1",
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/dsh-agent-default-model": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-connection": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-commands": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-credentials": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": ">=0.2.0-rc.1",
+    "@deepseek-ai/dsh-llm": ">=0.2.0-rc.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "link:../../../deepseek-harness/vendor/cordis",
+    "@deepseek-ai/dsh-agent-default-model": "link:../../../deepseek-harness/packages/core/agent-default-model",
+    "@deepseek-ai/dsh-client-connection": "link:../../../deepseek-harness/packages/client/connection",
+    "@deepseek-ai/dsh-client-ui-primitives": "link:../../../deepseek-harness/packages/client/ui-primitives",
+    "@deepseek-ai/dsh-commands": "link:../../../deepseek-harness/packages/interaction/commands",
+    "@deepseek-ai/dsh-credentials": "link:../../../deepseek-harness/packages/credentials/credentials",
+    "@deepseek-ai/dsh-home-paths": "link:../../../deepseek-harness/packages/util/home-paths",
+    "@deepseek-ai/dsh-host-webserver": "link:../../../deepseek-harness/packages/host/webserver",
+    "@deepseek-ai/dsh-llm": "link:../../../deepseek-harness/packages/llm/llm",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.2.0",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "eslint": "^10.9.0",
+    "eslint-plugin-jsdoc": "^65.4.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "js-yaml": "^5.4.2",
     "playwright": "1.63.0",
@@ -73,7 +115,7 @@
     "react-dom": "^18.2.0",
     "rolldown": "1.0.0-beta.7",
     "tsdown": "^0.8.0",
-    "typescript": "^5.5.0",
+    "typescript": "5.5.2",
     "typescript-eslint": "^8.67.0"
   }
 }

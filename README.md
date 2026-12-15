@@ -40,7 +40,7 @@ G:\Workspace\dsh-plugin-suite\plugins\qiaomu-reader
 pnpm build
 ```
 
-该命令递归执行各 workspace 包已有的 `build`：目前构建 Better Sidebar 与乔木阅读；Pet 和 Memory 没有 `build`，会被跳过，继续使用现有产物。Better Sidebar 的构建产物仅保留在本地，不提交；乔木阅读的构建会重写其已有分发产物。只构建 Better Sidebar 时使用 `pnpm --filter dsh-better-sidebar build`。
+该命令递归执行各 workspace 包已有的 `build`：目前构建 Better Sidebar、Pet 与乔木阅读；Memory 没有 `build`，会被跳过，继续使用现有产物。Pet 的构建会重写其已提交的 `lib` 与 `runtime/electron-helper/shared-core.js`；Better Sidebar 的构建产物仅保留在本地，不提交；乔木阅读的构建会重写其已有分发产物。只构建某一插件时使用 `pnpm --filter <包名> build`。
 
 ## Better Sidebar 本地兼容版本
 

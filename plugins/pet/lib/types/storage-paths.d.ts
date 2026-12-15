@@ -1,28 +1,17 @@
 /**
  * 插件存储位置清单（设置页「卸载与存储」区块的数据源）。
  *
- * 这四类位置分属互不相干的基准目录，本模块按「谁写得进谁说了算」分两种来源：
- *
- *   1) 直接吃真实写入方给的路径（零重复，不存在漂移）：
- *      - 用户数据    ← 调用方传 index.ts 的 userRoot（拼 'dsh-pet' 的地方只有那一处）
- *      - Electron    ← 调用方传 helper-process.ts 的 electronLandingDir()（下载方的唯一定义）
- *
- *   2) 系统规则，本模块按平台镜像一份（写入方不是本仓库的代码，无法调用）：
- *      - 桌面端 userData  ← Electron 的 app.getPath('userData')
- *      - Electron 下载缓存 ← @electron/get 默认 cacheRoot = env-paths('electron').cache
- *
- * 第 2 类里唯一能靠调用消掉的字面量是桌面端应用名（main.js 的 app.setName），
- * 但那个文件是独立 CJS（无构建、不可 import），只能在两处各写一遍——
- * storage-paths.test.ts 直接读 main.js 校验它，改了不同步就红。
- * 第 2 类的其余部分（env-paths 的平台口径、Electron 的 userData 口径）是上游约定，
- * 用逐平台用例钉住；上游若改口径，这里必须跟着改（测试只保证我们自己没写错）。
- *
- * 本模块只做路径推导，不复制任何写入逻辑。
+ * 只做路径推导，不复制任何写入逻辑：用户数据与 Electron 落地目录直接取调用方从真实写入方传来的
+ * 路径，只有系统级目录（桌面端 userData、Electron 下载缓存）按平台镜像一份。
+ * 必须始终成立：能靠调用消掉的路径字面量不再写第二遍——多写一处就多一处会漂移的硬编码；
+ * 桌面端应用名与 main.js 的 app.setName 必须一致（测试直接读 main.js 校验）。
+ * @module dsh-pet/src/host/storage-paths
  */
-/** 桌面端 Electron userData 目录名（= main.js 的 app.setName 入参） */
+/** 桌面端 Electron userData 目录名（= main.js 的 app.setName 入参）。 */
 export declare const DESKTOP_APP_NAME = "dsh-pet-electron-helper";
-/** 清单条目键：客户端按它取本地化文案（zh/en 的 'storage.<key>'） */
+/** 清单条目键：客户端按它取本地化文案（各语言字典的 'storage.<key>'）。 */
 export type StorageKey = 'userData' | 'electron' | 'desktopCache' | 'electronCache' | 'package';
+/** 一条存储位置。 */
 export interface StorageEntry {
     key: StorageKey;
     /** 绝对路径 */
@@ -30,13 +19,11 @@ export interface StorageEntry {
     /** 此刻是否已存在（false = 还没产生，例如从未启用过桌面模式） */
     exists: boolean;
 }
+/** 清单推导的输入：各基准目录、平台与环境（后两者测试注入）。 */
 export interface StoragePathInput {
-    /**
-     * 插件用户数据根 —— 传 index.ts 里那个**真实用于写盘**的 userRoot；
-     * 本模块不自己拼 'dsh-pet'（拼一遍就多一处会漂移的硬编码）。
-     */
+    /** 插件用户数据根：传 index.ts 里真实用于写盘的 userRoot，本模块不自己拼 'dsh-pet'。 */
     userDataRoot: string;
-    /** Electron 运行时落地目录 —— 传 helper-process.ts 的 electronLandingDir()（下载方的唯一定义） */
+    /** Electron 运行时落地目录：传 helper-process.ts 的 electronLandingDir()（下载方的唯一定义）。 */
     electronDir: string;
     /** 用户主目录（系统级基准目录的兜底） */
     home: string;
@@ -50,19 +37,17 @@ export interface StoragePathInput {
 /**
  * 插件在本机落盘的全部位置（顺序即设置页展示顺序：先用户数据，后运行时与缓存，最后插件本体）。
  *
- * 前两条直接取真实写入方的路径（userDataRoot / electronDir 由调用方从写盘方传入），
- * 只有系统级目录（桌面端 userData 与 Electron 下载缓存）由本模块按平台推导。
- * @param input 各基准目录与平台/环境（测试注入）
- * @returns 条目数组；exists 由当前磁盘状态即时判定
+ * 前两条直接取真实写入方的路径，只有系统级目录由本模块按平台推导。
+ * @param input - 各基准目录与平台、环境（测试注入）。
+ * @returns 条目数组；exists 由当前磁盘状态即时判定。
  */
 export declare function storageEntries(input: StoragePathInput): StorageEntry[];
 /**
  * 从本包路径反推 profile 名（设置页拼卸载命令用）。
  *
- * 常规安装形态是 <$DSH_HOME>/profiles/<name>/node_modules/dsh-pet；命中即得 <name>。
- * 反推不出来的情况（link: 安装到别处、或装在 profiles/node_modules 共享层）返回 undefined，
- * 由客户端退回占位符——宁可不给具体名字，也不猜一个错的。
- * @param packageRoot 本包根目录
- * @returns profile 名，或 undefined
+ * 常规安装形态是 <$DSH_HOME>/profiles/<name>/node_modules/dsh-pet；反推不出来（link: 安装到别处、
+ * 或装在 profiles/node_modules 共享层）返回 undefined，由客户端退回占位符——宁可不给名字，也不猜错。
+ * @param packageRoot - 本包根目录。
+ * @returns profile 名，或 undefined。
  */
 export declare function profileNameFrom(packageRoot: string): string | undefined;

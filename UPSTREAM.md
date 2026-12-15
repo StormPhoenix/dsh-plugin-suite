@@ -4,9 +4,9 @@
 
 上游项目：[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)。MIT 声明见 [LICENSE](LICENSE)。本仓库不含上游 Git 历史。
 
-`plugins/pet/` 同步自上游 tag `v0.3.8`（commit `593b9b0785f883630243ef6213542f4603ef69ad`），不是已安装包快照：`lib`、`runtime`、`assets`、`src`、`scripts` 与构建配置（`tsconfig*.json`、`tsdown.config.mjs`、eslint/prettier 配置）取自该 commit 的工作树，`lib` 与 `runtime/electron-helper/shared-core.js` 由 `node scripts/prepare.js` 构建，产物与源码同源。摘要见 [SNAPSHOT.json](SNAPSHOT.json)。
+`plugins/pet/` 同步自上游 tag `v0.4.14`（commit `41adc398ee51c7cd966e01f8d97a906c7a363199`），不是已安装包快照：`lib`、`runtime`、`assets`、`src`、`scripts` 与构建配置（`tsconfig*.json`、`tsdown.config.mjs`、eslint/prettier 配置、`electron-builder.yml`）取自该 commit 的工作树（排除上游单包 workspace 的 `pnpm-lock.yaml`、`pnpm-workspace.yaml` 与 `LICENSE`，许可声明见仓库根 `LICENSE`）。上游该 commit 不提交 `lib`，本目录的 `lib/`（含 `lib/types`）与 `runtime/electron-helper/shared-core.js` 由 `pnpm run build` 与 `pnpm run types` 构建，产物与源码同源。摘要见 [SNAPSHOT.json](SNAPSHOT.json)。
 
-本地修改只有一类行为定制：`runtime/electron-helper/sprite.js` 的 `click` 监听加 `detail < 2` 守卫，并新增 `dblclick → onOpenDsh()`，复用上游 `pet:open-site` 的 `dsh://open` 分支实现「双击桌宠唤起 DSH Desktop」。同步到 `v0.3.8` 时已删除此前的 Windows 原生激活链（`desktop-activation.js`、`windows-activation.js`、`src/host/window-activation.ts` 与 `/dsh-pet-7340/activate-desktop` 路由）。`package.json`（本地安装口径：private、无发布脚本、无 `koffi`）、`cordis.patch.yml`、`locale/*.json`、`README.md` 属手改清单项。
+本地修改有两类行为定制：一、`runtime/electron-helper/sprite/init.js` 的 `click` 监听加 `detail < 2` 守卫，并新增 `dblclick → onOpenDsh()`（`runtime/electron-helper/sprite/input.js`），复用上游与 `Ctrl/Cmd + 左键`、菜单首项相同的分派实现「双击桌宠唤起 DSH Desktop」；二、Windows 桌面宿主下优先走 DSH Desktop 私有进程 IPC 的原生窗口激活通道（`src/host/window-activation.ts`、`runtime/electron-helper/windows-activation.js`、`spawn.ts` 注入 `DSH_PET_DESKTOP_PID` 并在 bridge 中拦截 `/activate-desktop`、helper `main/ipc.js` 优先激活并回落到上游 `<revealScheme>://open` 协议唤起），因为协议注册只在安装版 Desktop 存在，开发版（`pnpm run dev:desktop`）未注册 `dsh://`。`package.json`（本地安装口径：private、无发布脚本与 `bin`、`optionalDependencies.koffi` 保留、DSH devDependencies 链接相邻 `../../../deepseek-harness`、`typescript` 钉 `5.5.2` 匹配上游 lockfile）、`cordis.patch.yml`、`locale/*.json`、`README.md` 属手改清单项。
 
 图标、动画、字体和图片沿用上游，公开发布前应核实素材再分发条件；预览 GIF 保留在仓库但不影响安装。重建方式见 [plugins/pet/README.md](plugins/pet/README.md)。
 
