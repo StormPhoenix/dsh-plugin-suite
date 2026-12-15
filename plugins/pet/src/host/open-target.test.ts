@@ -6,13 +6,16 @@
  *
  * 链路（改名/改判据只改一侧即失败）：
  *   宿主 index.ts 判 isDesktopHost → 注入 DSH_PET_OPEN_TARGET=desktop|site
- *   → helper main.js 读该变量（并沿 query 透给渲染端）→ desktop: shell.openExternal('dsh://open')，
- *     site: 原行为 shell.openExternal(站点 URL) → 渲染端据此改菜单文案。
+ *   → helper main.js 读该变量（并沿 query 透给渲染端）→ desktop: 先走窗口激活通道
+ *     （helper 让出前台权限 → bridge `/activate-desktop` → 宿主发 {type:'activate-window'}），
+ *     通道不存在时回落 shell.openExternal('dsh://open')；site: 原行为 shell.openExternal(站点 URL)
+ *   → 渲染端据此改菜单文案。
  *
- * 为什么是 `dsh://open` 而不是 spawn 宿主 exe：DSH 桌面端自己 app.setAsDefaultProtocolClient('dsh') 并
+ * 为什么保留 `dsh://open` 回落：DSH 桌面端自己 app.setAsDefaultProtocolClient('dsh') 并
  * 注册了 open-url → focusPrimaryWindow()，Windows 上再启动一次则由单实例锁把 second-instance 交给
  * 现有实例（claimDesktopSingleInstance(app, () => focusPrimaryWindow())）。spawn exe 会继承宿主的
  * ELECTRON_RUN_AS_NODE=1（起出来是 node 而非界面），还要自己探测安装路径——协议两样都不用管。
+ * 但协议只对**安装版**成立（开发版不注册，见 DSH apps/desktop/scripts/dev.ts），所以首选激活通道。
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,6 +43,52 @@ describe('「打开网站」按宿主形态自动分派', () => {
     );
   });
 
+  test('helper 主进程：desktop 优先走窗口激活通道', () => {
+    assert.ok(
+      /const ACTIVATION_PID = process\.env\.DSH_PET_DESKTOP_PID \|\| ''/.test(main),
+      'helper 必须从宿主注入的 DSH_PET_DESKTOP_PID 判断激活通道是否可用',
+    );
+    assert.ok(
+      /process\.platform === 'win32' && BRIDGE && ACTIVATION_PID[\s\S]*?windowsActivation\(ACTIVATION_PID\)/.test(main),
+      '只有 Windows + bridge 模式 + 有 PID 时才建激活器（其余平台保持原行为）',
+    );
+    assert.ok(
+      /bridgeRequest\('POST', PET_ROUTE \+ '\/activate-desktop'\)/.test(main),
+      '激活请求必须经 bridge 转给宿主（由宿主发私有 IPC）',
+    );
+    assert.ok(
+      /if \(!foregroundActivation\) \{\s*fallback\(\);\s*return;\s*\}/.test(main),
+      '没有激活通道（旧 Desktop / 非 Windows）必须原样回落 dsh://open',
+    );
+    assert.ok(
+      /code === 'unavailable' \|\| code === 'native-unavailable'\) fallback\(\)/.test(main),
+      '通道缺失才回落协议；已被壳体拒绝（前台被占）不得再抢一次前台',
+    );
+  });
+
+  test('宿主：注入 Desktop PID 并开放 activate-desktop bridge 路由', () => {
+    assert.ok(
+      /desktopActivationPid\(process\.env\.DSH_DESKTOP_WINDOW_ACTIVATION_PID\)/.test(host),
+      '宿主必须校验 Desktop 进程边界传来的 PID（不接受任意串）',
+    );
+    assert.ok(
+      /process\.platform === 'win32' && process\.env\.DSH_DESKTOP_WINDOW_ACTIVATION === '1' && desktopPid && process\.send/.test(host),
+      '激活通道的三个前提缺一不可：Windows / 壳声明支持 / 有 PID 与 process.send',
+    );
+    assert.ok(
+      /DSH_PET_DESKTOP_PID: activation \? desktopPid : undefined/.test(host),
+      'launchHelper 必须把 PID 交给 helper（否则 helper 无从让出前台权限）',
+    );
+    assert.ok(
+      /req\.method === 'POST' && req\.url === `\$\{ROUTE_PREFIX\}\/activate-desktop`[\s\S]*?await activateDesktop\(\)/.test(host),
+      'bridge 管道必须能在进 handlePetRoute 之前应答 activate-desktop',
+    );
+    assert.ok(
+      !/activate-desktop/.test(standaloneContext),
+      '独立模式不接激活通道（没有 Desktop 可唤起）',
+    );
+  });
+
   test('helper 主进程：desktop 走 dsh:// 协议，site 保持原行为', () => {
     assert.ok(
       /const OPEN_TARGET = process\.env\.DSH_PET_OPEN_TARGET === 'desktop' \? 'desktop' : 'site'/.test(main),
@@ -55,9 +104,10 @@ describe('「打开网站」按宿主形态自动分派', () => {
       /const openSite = \(url\) => \{[\s\S]*?shell\.openExternal\(target\)/.test(main),
       'site 路径（含回落）必须仍是原来那条打开站点的实现',
     );
-    assert.ok(
-      (main.match(/dsh:\/\/open/g) ?? []).length === 1,
-      'dsh://open 只允许出现在 desktop 分支里（site 形态不得被顺带改成唤起应用）',
+    assert.equal(
+      (main.match(/shell\.openExternal\('dsh:\/\/open'\)/g) ?? []).length,
+      1,
+      'dsh://open 只允许有一个落点（desktop 分支的回落）：site 形态不得被顺带改成唤起应用，也别留第二条唤起路径',
     );
   });
 

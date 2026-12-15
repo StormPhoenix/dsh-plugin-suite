@@ -269,6 +269,11 @@ const OPEN_TARGET = process.env.DSH_PET_OPEN_TARGET === 'desktop' ? 'desktop' : 
 /** 协议行前缀（与 helper-process.ts 的 BRIDGE_PREFIX 一致） */
 const BRIDGE_PREFIX = 'dsh-pet-bridge:';
 
+/** 桌面窗口激活通道：宿主注入 Desktop PID（只有 Windows 桌面宿主 + 支持该 IPC 的 Desktop 才有）。
+ *  有它 → helper 先把自己的前台权限让给 Desktop，再经 bridge 请宿主发 IPC；
+ *  没有（旧 Desktop / 非 Windows / 手动 start-desktop）→ 行为不变，仍走 dsh://open。 */
+const ACTIVATION_PID = process.env.DSH_PET_DESKTOP_PID || '';
+
 if (BRIDGE) {
   // 自定义 scheme：standard（可解析 URL）+ secure（按 https 对待）+ supportFetchAPI（fetch 可用）
   // + stream（视频流）+ corsEnabled（让 CORS 规则生效，配合响应里的 ACAO 头放行 file:// 源页面）
@@ -937,19 +942,53 @@ app.whenReady().then(() => {
   };
 
   // 去向由宿主形态决定（OPEN_TARGET，宿主按自身形态注入）：
-  //   desktop（宿主 = DSH 桌面应用）→ 用应用自注册的 dsh:// 协议把主窗口叫回前台：已运行则第二个实例
-  //     被单实例锁拦下、宿主收到 second-instance 后 focusPrimaryWindow()；未运行则协议直接把应用拉起来。
-  //     比 spawn 宿主 exe 干净——不必处理 ELECTRON_RUN_AS_NODE（spawn 继承它就成了 node 模式，起不了界面）
-  //     与安装路径探测。
+  //   desktop（宿主 = DSH 桌面应用）→ 把主窗口叫回前台。两条路，优先激活通道：
+  //     1. 激活通道（有 ACTIVATION_PID）：本进程先把前台权限让给 Desktop，再经 bridge 请宿主发
+  //        {type:'activate-window'}，壳恢复/显示/聚焦主窗口。不依赖 dsh:// 协议注册，
+  //        开发版（未打包、注册表里没有 dsh:）同样有效。
+  //     2. 回落 dsh:// 协议（无激活通道 = 旧 Desktop / 非 Windows）：已运行则第二个实例被单实例锁
+  //        拦下、宿主收到 second-instance 后 focusPrimaryWindow()；未运行则协议直接把应用拉起来。
+  //        比 spawn 宿主 exe 干净——不必处理 ELECTRON_RUN_AS_NODE（spawn 继承它就成了 node 模式，
+  //        起不了界面）与安装路径探测。
   //   site（dsh web / 独立模式）→ 原行为：系统默认浏览器打开站点。
+  const foregroundActivation =
+    process.platform === 'win32' && BRIDGE && ACTIVATION_PID
+      ? require('./windows-activation.js').windowsActivation(ACTIVATION_PID)
+      : null;
+
+  /** 激活通道：成功即 resolved；其余一律抛错并带上稳定 code（由调用方决定是否回落 dsh://） */
+  const activateDesktop = async () => {
+    const response = await foregroundActivation.activate(() =>
+      bridgeRequest('POST', PET_ROUTE + '/activate-desktop'),
+    );
+    const result = response && response.body ? JSON.parse(response.body) : null;
+    if (result && result.ok) return true;
+    throw Object.assign(new Error((result && result.reason) || 'desktop activation refused'), {
+      code: (result && result.code) || 'unavailable',
+    });
+  };
+
   ipcMain.on('pet:open-site', (event, payload) => {
     const url = payload && typeof payload === 'object' ? String(payload.url || '') : '';
     if (!/^https?:[/][/]/.test(url)) return;
     if (OPEN_TARGET === 'desktop') {
-      // 协议未注册（绿色版 / 注册表被清）时回落成打开站点，至少不是"点了没反应"
-      shell.openExternal('dsh://open').catch((error) => {
-        console.error('[dsh-pet-desktop-helper] open dsh:// failed, falling back to site:', error);
-        openSite(url);
+      const fallback = () => {
+        // 协议未注册（绿色版 / 注册表被清）时回落成打开站点，至少不是"点了没反应"
+        shell.openExternal('dsh://open').catch((error) => {
+          console.error('[dsh-pet-desktop-helper] open dsh:// failed, falling back to site:', error);
+          openSite(url);
+        });
+      };
+      if (!foregroundActivation) {
+        fallback();
+        return;
+      }
+      activateDesktop().catch((error) => {
+        const code = (error && error.code) || 'unavailable';
+        console.error('[dsh-pet-desktop-helper] desktop activation failed (' + code + '):', error);
+        // 通道不存在（旧 Desktop / 没装上 koffi）→ 退回协议；已有应答但被拒（前台被别的窗口占着）
+        // 再开一次协议只会再抢一次前台，且开发版还会弹"获取应用"框，因此只记日志。
+        if (code === 'unavailable' || code === 'native-unavailable') fallback();
       });
       return;
     }

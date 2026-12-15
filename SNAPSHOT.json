@@ -584,8 +584,9 @@
       }
     },
     "dsh-pet": {
-      "description": "Sync the vendored pet plugin to upstream v0.3.8 and keep exactly one behavioural customization: double-clicking the pet body brings the DSH Desktop window back to the foreground. The double-click reuses the upstream pet:open-site channel (dsh://open in the desktop host) instead of the previous custom IPC chain, and the click listener gained a detail guard so the second click of a double-click no longer re-plays the click animation. The former Windows native foreground chain (desktop-activation.js, windows-activation.js, src/host/window-activation.ts, the /dsh-pet-7340/activate-desktop bridge route and the koffi optional dependency) was removed.",
-      "doubleClickOpenDesktop": "runtime/electron-helper/sprite.js: click listener guarded with e.detail < 2; dblclick bound to onOpenDsh(), which defers to window.petBridge.openDshSite(ORIGIN) and bails out while dragging or within the post-drag justDragged cooldown so the slingshot gesture keeps working."
+      "description": "Sync the vendored pet plugin to upstream v0.3.8 and keep exactly one behavioural customization: double-clicking the pet body brings the DSH Desktop window back to the foreground. The double-click reuses the upstream pet:open-site channel (dsh://open in the desktop host) instead of the previous custom IPC chain, and the click listener gained a detail guard so the second click of a double-click no longer re-plays the click animation. The Windows native foreground chain removed at that sync is back in its minimal win32-only form: the helper grants AllowSetForegroundWindow to the Desktop PID carried by DSH_PET_DESKTOP_PID (koffi optional dependency), forwards /dsh-pet-7340/activate-desktop over the existing bridge pipe, and the host sends {type:'activate-window'} on the Desktop private IPC; dsh://open stays the fallback whenever that channel is absent or the native binding cannot load.",
+      "desktopWindowActivation": "src/host/window-activation.ts correlates activate-window requests on the Desktop private IPC (stable error codes, 2s deadline, disposed with the plugin); runtime/electron-helper/windows-activation.js validates the process-boundary PID and calls AllowSetForegroundWindow before forwarding, so a denied grant never reaches the shell. DSH_PET_DESKTOP_PID is injected only when the shell announced DSH_DESKTOP_WINDOW_ACTIVATION=1 on win32 and process.send exists.",
+  "doubleClickOpenDesktop": "runtime/electron-helper/sprite.js: click listener guarded with e.detail < 2; dblclick bound to onOpenDsh(), which defers to window.petBridge.openDshSite(ORIGIN) and bails out while dragging or within the post-drag justDragged cooldown so the slingshot gesture keeps working."
     }
   },
   "note": "Hashes cover copied upstream files and the current locally modified files identified in localModifications. Original hashes for those local modifications are retained separately. Hand-edited manifests, metadata locales, build scripts, icons, README files and unlisted tests are excluded, as is the symlink plugins/qiaomu-reader/src/client/ui, which has no content hash.",
@@ -845,8 +846,8 @@
     "plugins/pet/assets/webm/骑木马.webm": "5f54a98ccac97eac000d799043411f4fc0732096dc51a2ad766552737578f313",
     "plugins/pet/assets/webm/鲸鱼吐泡泡特效.webm": "d64d02059dc1602f7de5aa3135d381351363f021b2bceed47655db322cc71db3",
     "plugins/pet/lib/client.js": "d3b85d25b01737ac1696ba7045a12208b088f89619cc868c59ccdcb0dcc7ea82",
-    "plugins/pet/lib/index.js": "1105a13e7a18856d168e295547d4b047ba9ab7fefe4b78734bb815e539559b24",
-    "plugins/pet/lib/standalone.js": "471f112a13fa234d360168f5b3d3688a8753f228f7eb0300e6f776f91eed9af4",
+    "plugins/pet/lib/index.js": "c48a630f1af2f35753338b81d50829024571e4082e1a25c88ea98092989c2c29",
+    "plugins/pet/lib/standalone.js": "96a313cc73b5420954d1edc12c43b3f77200e4c042789c6d06fe8eaadd479401",
     "plugins/pet/lib/types/anim.d.ts": "fcf5e1461fc40392e61b40e0c3fb96b489ac12866180b6eecc7a891e821c9c0e",
     "plugins/pet/lib/types/balance/deepseek-common.d.ts": "113a8d9a0d44f9fdf0dd28febe9681672bc9abb68107a2bd03a4bb050c2158fb",
     "plugins/pet/lib/types/balance/index.d.ts": "f28e268678f05c1ffb260a932c763228c5b85ad6a84910f7933b3685c5998497",
@@ -925,7 +926,7 @@
     "plugins/pet/runtime/electron-helper/events.js": "d892310ba0961d073682634374143ee7cb1c03c2eae32b24e736a721744e76b8",
     "plugins/pet/runtime/electron-helper/host-liveness.js": "6cb68274436cbcfda99f2f991f929f8c2db596153081b107549f13d72b64c3cf",
     "plugins/pet/runtime/electron-helper/index.html": "e266bfd646b4f0d5b89d4ce8ef4cfa077c2f641dc3f88ca389a8a154d7821bf6",
-    "plugins/pet/runtime/electron-helper/main.js": "82446ade7388da6d09a1de655156ebd458657844dbffa3df22ed235672774ab0",
+    "plugins/pet/runtime/electron-helper/main.js": "83451d0cff0353234e7aab5a57992b330f3d3d10d9061da3fafd4a6b00834b9e",
     "plugins/pet/runtime/electron-helper/package.json": "8cf1275c9a520d92c4e997b7e28074de9881c6394522c6ca15d0fc84cd8c7ca1",
     "plugins/pet/runtime/electron-helper/pointer-target.js": "033971ae73a400f83de6cdae5453e432c1296e3d14b0404573cf7b5d67cbd0af",
     "plugins/pet/runtime/electron-helper/preload.js": "e3420829cadf117e12624a2758aed44c0e2abe08d72be2ea466e7270003bcd4d",
@@ -934,6 +935,7 @@
     "plugins/pet/runtime/electron-helper/sprite.js": "4e7d2db6877de01ab837406628821a69ceff4f4a5356cd839df3aed6ee66df4d",
     "plugins/pet/runtime/electron-helper/topmost-watchdog.js": "80ad8e22f163e22f0783f771b5d5ce65b99220d26646b5dec51bdb5a00e06e3e",
     "plugins/pet/runtime/electron-helper/tray-platform.js": "79ca254ccf65995e9234c45ded600feeadaf18191e38193a983df5843b1fbea1",
+    "plugins/pet/runtime/electron-helper/windows-activation.js": "6e66a13bc70fe897ee2bda24d2303ae6a8200843552acd52cce6d7c887570c6e",
     "plugins/pet/scripts/build-desktop-core.mjs": "9bd2ce22960c6ba7903f5e3f3ff7f91f8c1adf13b38a65ad3e190f49c51f895d",
     "plugins/pet/scripts/check-openapi.mjs": "b511e895c51987dd2c948f6c159bcc03d2c86227c39af3223de1355a4f662161",
     "plugins/pet/scripts/dev/mock-server.mjs": "c48dd4a76357b81bd00860470a6916f4de0bd7a77f6c4fa22bf1d5a5d6e04cb2",
@@ -986,7 +988,7 @@
     "plugins/pet/src/host/helper-process.test.ts": "65be37e5613d4f52f0b5d124ffef1ede0c517b0196be040919430e49d0bdd89c",
     "plugins/pet/src/host/helper-process.ts": "0a77ae1f658367e0346ee59a36f1eaf368a2fdef128d589da8ff2bf13a55c4cf",
     "plugins/pet/src/host/host-liveness.test.ts": "8b531bd8a730cee3c4d39bd499f4a3effb5050f512514862a60158bb3b6b56b5",
-    "plugins/pet/src/host/index.ts": "d49ebcbb5bcd0885c0a71a06de9e0714b360d9fdbdea647921b87cc6dd908da1",
+    "plugins/pet/src/host/index.ts": "17bd41bbed9f630b66b467aebe530d45208ec3d8203678fb248831028670a353",
     "plugins/pet/src/host/llm-call.ts": "b3ad2c6473a63149db91430df6adfbb981bf6de57988e7b84862df309846d73e",
     "plugins/pet/src/host/llm-reasoning.ts": "a2f15ed135761c9c005108261931b6d721f50c8e58cec86c06017c0cfbf9527b",
     "plugins/pet/src/host/lock.test.ts": "7ba7c87af333af7751a596b4f16eb949f5872d2553dde7a3935eba3744ab0ccd",
@@ -1001,7 +1003,7 @@
     "plugins/pet/src/host/motion-cue.ts": "345c80662ddf8246463f2286e99323283f09148e6e443079bedfa124daa18e0a",
     "plugins/pet/src/host/notify-events.test.ts": "6df0cedd9f04b64b3e9c91b5eb8f9f9be25e56ff8e2d2fd71ed19256c02582ef",
     "plugins/pet/src/host/notify-events.ts": "61d7603f87d4f898ec752cb4b443733dfcdc18486776d542223726aa4482077d",
-    "plugins/pet/src/host/open-target.test.ts": "3aebd95191bdc6acd133b0b5935fb14f33fa256973dd1e02c8141feca4a92d73",
+    "plugins/pet/src/host/open-target.test.ts": "9f90dae908bf1321786d44263f762a0b5db81bd5605e3a965dea30ba66fc4137",
     "plugins/pet/src/host/persona.test.ts": "5e9bf0d301e80a63dc1f90f452d175376f2fff0759b50aba9bc1ce1c42d75e1b",
     "plugins/pet/src/host/persona.ts": "3d0b3fcf1f7f57267979ddabbc6cb1d7f047e702847ba5de53a4f5224b91ba8c",
     "plugins/pet/src/host/playback.test.ts": "bedb866fb584fa74c693ee3b817307fed36d6595701bf2e4dc056153837f33c6",

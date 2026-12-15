@@ -3656,6 +3656,78 @@ function composeSystemPrompt(parts) {
 }
 
 //#endregion
+//#region src/host/window-activation.ts
+var WindowActivationError = class extends Error {
+	constructor(code, message) {
+		super(message);
+		this.code = code;
+	}
+};
+function desktopActivationPid(value) {
+	if (!value || !/^[1-9]\d*$/.test(value)) return void 0;
+	const pid = Number(value);
+	return Number.isSafeInteger(pid) && pid < 4294967295 ? value : void 0;
+}
+function windowActivation(transport, deadlineMs = 2e3) {
+	let nextId = 1;
+	let disposed = false;
+	const pending = new Map();
+	const unavailable = () => new WindowActivationError("unavailable", "Desktop window activation is unavailable");
+	const disconnect = () => {
+		for (const request of pending.values()) request.reject(new WindowActivationError("disconnect", "Desktop window activation is unavailable: disconnected"));
+	};
+	const message = (input) => {
+		if (typeof input !== "object" || input === null || !("type" in input) || input.type !== "window-activated" || !("requestId" in input) || typeof input.requestId !== "number" || !Number.isSafeInteger(input.requestId)) return;
+		const requestId = input.requestId;
+		const error = "error" in input ? input.error : void 0;
+		if (error !== void 0 && typeof error !== "string") return;
+		const errorCode = "errorCode" in input ? input.errorCode : void 0;
+		if (errorCode !== void 0 && typeof errorCode !== "string") return;
+		const request = pending.get(requestId);
+		if (error !== void 0) request?.reject(new WindowActivationError(errorCode ?? "unavailable", error));
+		else request?.resolve();
+	};
+	transport.on("message", message);
+	transport.on("disconnect", disconnect);
+	return {
+		async activate() {
+			if (disposed || !transport.connected) throw unavailable();
+			const requestId = nextId++;
+			let timer;
+			try {
+				await new Promise((resolve$1, reject) => {
+					pending.set(requestId, {
+						resolve: resolve$1,
+						reject
+					});
+					timer = setTimeout(() => reject(new WindowActivationError("activation-timeout", "Desktop window activation timed out")), deadlineMs);
+					try {
+						transport.send({
+							type: "activate-window",
+							requestId
+						}, (error) => {
+							if (error !== null) reject(error);
+						});
+					} catch (error) {
+						reject(error);
+					}
+				});
+			} finally {
+				clearTimeout(timer);
+				pending.delete(requestId);
+			}
+		},
+		dispose() {
+			if (disposed) return;
+			disposed = true;
+			transport.off("message", message);
+			transport.off("disconnect", disconnect);
+			disconnect();
+		}
+	};
+}
+
+//#endregion
 //#region src/host/index.ts
 /** 本包目录：宿主构建产物位于 lib/，其上一级即包根。 */
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -3761,6 +3833,29 @@ function readBody(req) {
 	});
 }
 function apply(ctx) {
+	/**
+	* 桌面窗口激活通道：仅 **Windows + DSH Desktop 宿主** 存在。
+	* Desktop 在宿主环境注入 DSH_DESKTOP_WINDOW_ACTIVATION=1 与自身 PID，宿主经私有进程 IPC
+	* 发 {type:'activate-window'}，由壳恢复/显示/聚焦主窗口（契约见 apps/desktop/README）。
+	* 缺任一条件（旧 Desktop / dsh web / 独立模式 / 非 Windows）就没有这条通道，
+	* helper 仍按原路走 dsh://open —— 行为不变。
+	*/
+	const desktopPid = desktopActivationPid(process.env.DSH_DESKTOP_WINDOW_ACTIVATION_PID);
+	const activation = process.platform === "win32" && process.env.DSH_DESKTOP_WINDOW_ACTIVATION === "1" && desktopPid && process.send ? windowActivation({
+		get connected() {
+			return process.connected;
+		},
+		send(message, callback) {
+			return process.send(message, callback);
+		},
+		on(event, listener) {
+			return process.on(event, listener);
+		},
+		off(event, listener) {
+			return process.off(event, listener);
+		}
+	}) : void 0;
+	if (activation) ctx.effect(() => () => activation.dispose());
 	const dshHome = dshHomeDir();
 	const userRoot = join(dshHome, "dsh-pet");
 	const userConfigPath = join(userRoot, "main-config.jsonc");
@@ -4309,6 +4404,34 @@ function apply(ctx) {
 	let disposed = false;
 	/** 「无图形环境」提示只在进程生命周期内打一次，避免守护循环刷屏 */
 	let displayWarned = false;
+	/**
+	* 「打开软件」的桌面唤起：请壳把主窗口恢复/显示/聚焦。
+	*
+	* 与 dsh://open 的区别：不依赖系统协议注册（开发版没有注册表项，见 README），也不需要
+	* 第二次启动进程再由单实例锁转发。前台权限由 helper 先让给 Desktop（helper 才是此刻
+	* 持有用户输入的一方），这里只负责发 IPC 并把失败原因翻成人和 helper 都能处理的结果。
+	*/
+	const activateDesktop = async () => {
+		try {
+			if (!activation) throw new WindowActivationError("unavailable", "Desktop window activation is unavailable");
+			await activation.activate();
+			return { ok: true };
+		} catch (error) {
+			const code = error instanceof WindowActivationError ? error.code : "unavailable";
+			ctx.logger?.warn?.(`[dsh-pet] desktop window activation failed (${code}): ${error instanceof Error ? error.message : String(error)}`);
+			const reasons = {
+				unavailable: "DSH 连接不可用，请重启 DSH Desktop",
+				"focus-denied": "DSH 已显示，但未能切到前台，请点击任务栏图标",
+				"activation-timeout": "DSH 唤起超时，请点击任务栏图标",
+				disconnect: "DSH 连接已断开，请重启 DSH Desktop"
+			};
+			return {
+				ok: false,
+				code,
+				reason: activation ? reasons[code] ?? reasons.unavailable : "请更新并重启 DSH Desktop"
+			};
+		}
+	};
 	/** 用已确认存在的 Electron 路径拉起桌面 Helper（每只桌面宠物一个局部小窗口）。 */
 	const launchHelper = (electronPath) => {
 		if (helper || disposed) return;
@@ -4334,10 +4457,17 @@ function apply(ctx) {
 				DSH_PET_SITE_URL: siteUrl,
 				DSH_PET_OPEN_TARGET: isDesktopHost() ? "desktop" : "site",
 				DSH_PET_SCALE: "1",
+				DSH_PET_DESKTOP_PID: activation ? desktopPid : void 0,
 				DSH_PET_BRIDGE: "1",
 				DSH_PET_PETS: JSON.stringify(desktopPetList())
 			},
 			bridgeHandler: async (req) => {
+				if (req.method === "POST" && req.url === `${ROUTE_PREFIX}/activate-desktop`) return {
+					id: req.id,
+					status: 200,
+					contentType: "application/json; charset=utf-8",
+					body: JSON.stringify(await activateDesktop())
+				};
 				const result = await handlePetRoute(req.url ?? "/", req.method ?? "GET", req.body);
 				if (result.kind === "file") return {
 					id: req.id,

@@ -38,6 +38,9 @@
     "openai": "7.39.0",
     "zod": "4.6.7"
   },
+  "optionalDependencies": {
+    "koffi": "^2.15.2"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "inject": ["@deepseek-ai/dsh-client-connection"], "platform": "web" }

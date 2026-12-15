@@ -168,6 +168,7 @@ import {
   hasGraphicalDisplay,
   resolveElectronPath,
 } from './helper-process';
+import { desktopActivationPid, WindowActivationError, windowActivation } from './window-activation';
 
 /** 插件行 id（与 cordis.patch.yml 一致） */
 export const name = 'pet';
@@ -309,6 +310,32 @@ function readBody(req: IncomingMessage): Promise<string> {
 /** 宿主插件主体：注册 `/dsh-pet-7340` 前缀路由 + 斜杠命令（/balance /pet /chat）。 */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DSH 注入的 ctx（webServer/locale 等 service 无静态类型）
 export function apply(ctx: any): void {
+  /**
+   * 桌面窗口激活通道：仅 **Windows + DSH Desktop 宿主** 存在。
+   * Desktop 在宿主环境注入 DSH_DESKTOP_WINDOW_ACTIVATION=1 与自身 PID，宿主经私有进程 IPC
+   * 发 {type:'activate-window'}，由壳恢复/显示/聚焦主窗口（契约见 apps/desktop/README）。
+   * 缺任一条件（旧 Desktop / dsh web / 独立模式 / 非 Windows）就没有这条通道，
+   * helper 仍按原路走 dsh://open —— 行为不变。
+   */
+  const desktopPid = desktopActivationPid(process.env.DSH_DESKTOP_WINDOW_ACTIVATION_PID);
+  const activation =
+    process.platform === 'win32' && process.env.DSH_DESKTOP_WINDOW_ACTIVATION === '1' && desktopPid && process.send
+      ? windowActivation({
+          get connected() {
+            return process.connected;
+          },
+          send(message, callback) {
+            return process.send!(message, callback);
+          },
+          on(event, listener) {
+            return process.on(event, listener);
+          },
+          off(event, listener) {
+            return process.off(event, listener);
+          },
+        })
+      : undefined;
+  if (activation) ctx.effect(() => () => activation.dispose());
   // 用户数据根：配置与用户素材统一收敛于此（扩展包按 <插件id> 各自建目录）
   const dshHome = resolveDshHome();
   const userRoot = join(dshHome, 'dsh-pet');
@@ -976,6 +1003,38 @@ export function apply(ctx: any): void {
   /** 「无图形环境」提示只在进程生命周期内打一次，避免守护循环刷屏 */
   let displayWarned = false;
 
+  /**
+   * 「打开软件」的桌面唤起：请壳把主窗口恢复/显示/聚焦。
+   *
+   * 与 dsh://open 的区别：不依赖系统协议注册（开发版没有注册表项，见 README），也不需要
+   * 第二次启动进程再由单实例锁转发。前台权限由 helper 先让给 Desktop（helper 才是此刻
+   * 持有用户输入的一方），这里只负责发 IPC 并把失败原因翻成人和 helper 都能处理的结果。
+   */
+  const activateDesktop = async (): Promise<{ ok: boolean; code?: string; reason?: string }> => {
+    try {
+      if (!activation) throw new WindowActivationError('unavailable', 'Desktop window activation is unavailable');
+      await activation.activate();
+      return { ok: true };
+    } catch (error) {
+      const code = error instanceof WindowActivationError ? error.code : 'unavailable';
+      ctx.logger?.warn?.(
+        `[dsh-pet] desktop window activation failed (${code}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      // 文案按稳定 code 映射，不解析壳返回的展示文本（env 里只有一个 code）
+      const reasons: Record<string, string> = {
+        unavailable: 'DSH 连接不可用，请重启 DSH Desktop',
+        'focus-denied': 'DSH 已显示，但未能切到前台，请点击任务栏图标',
+        'activation-timeout': 'DSH 唤起超时，请点击任务栏图标',
+        disconnect: 'DSH 连接已断开，请重启 DSH Desktop',
+      };
+      return {
+        ok: false,
+        code,
+        reason: activation ? (reasons[code] ?? reasons.unavailable) : '请更新并重启 DSH Desktop',
+      };
+    }
+  };
+
   /** 用已确认存在的 Electron 路径拉起桌面 Helper（每只桌面宠物一个局部小窗口）。 */
   const launchHelper = (electronPath: string | undefined): void => {
     if (helper || disposed) return;
@@ -1013,6 +1072,10 @@ export function apply(ctx: any): void {
           //   site    = dsh web / 独立模式 → 系统默认浏览器打开站点（原行为，别破坏）
           DSH_PET_OPEN_TARGET: isDesktopHost() ? 'desktop' : 'site',
           DSH_PET_SCALE: '1',
+          // 激活通道可用时把 Desktop PID 交给 helper：它必须先调用 AllowSetForegroundWindow
+          // 把自己（此刻持有用户输入的一方）的前台权限让给这个精确 PID，宿主才有资格置前。
+          // 变量缺失 = 通道不存在（旧 Desktop / 非 Windows），helper 回落 dsh://open。
+          DSH_PET_DESKTOP_PID: activation ? desktopPid : undefined,
           // 打开 bridge 协议：main.js 注册 dsh-pet-bridge scheme，把渲染端请求经管道转给宿主
           DSH_PET_BRIDGE: '1',
           // 每只桌面宠物一个局部小窗口：透传宠物列表（[{id,size}]）
@@ -1021,6 +1084,16 @@ export function apply(ctx: any): void {
         // bridge 协议处理器 = HTTP 路由同一份 handlePetRoute（业务逻辑唯一，两端天然一致）；
         // 素材过文件路径（main.js 自行读盘），json/text 过 body
         bridgeHandler: async (req) => {
+          // 「打开软件」：经壳的窗口激活通道把主窗口叫回前台。不走 handlePetRoute——
+          // 它既没有 process.send，也不是浏览器可见的 HTTP 契约（激活只属于桌面 helper）。
+          if (req.method === 'POST' && req.url === `${ROUTE_PREFIX}/activate-desktop`) {
+            return {
+              id: req.id,
+              status: 200,
+              contentType: 'application/json; charset=utf-8',
+              body: JSON.stringify(await activateDesktop()),
+            };
+          }
           const result = await handlePetRoute(req.url ?? '/', req.method ?? 'GET', req.body);
           if (result.kind === 'file') {
             // file 分支恒 200（404/400 已由 text 分支表达）

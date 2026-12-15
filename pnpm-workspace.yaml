@@ -1,3 +1,6 @@
 packages:
   - plugins/*
 autoInstallPeers: false
+# koffi 随包发布预编译 N-API 二进制，不跑构建脚本（装不上时插件回落 dsh://open）
+allowBuilds:
+  koffi: false
