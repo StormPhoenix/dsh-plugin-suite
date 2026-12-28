@@ -28,7 +28,7 @@ G:\Workspace\dsh-plugin-suite\plugins\qiaomu-reader
 
 不要选择仓库根目录，也不要用 `github:StormPhoenix/dsh-plugin-suite#main` 安装当前布局：Git 安装读取仓库根包，不能替代对子目录的分别安装。可以只安装其中一个。上述三个插件安装后在顶层列表分别显示，分别启停、卸载；Memory 不依赖桌宠，乔木阅读也不依赖前两者。
 
-乔木阅读把 `@deepseek-ai/dsh-typert-protocol` 钉在 `0.2.0-rc.2`。在 DSH `0.2.1-alpha.1` 上插件管理器会判为不兼容，需要为该精确版本授予豁免，否则安装会被回滚。
+本仓库的乔木阅读支持 DSH `0.4.0-rc.1`，并保留原有的 0.2、0.3 协议版本范围（见[插件清单](plugins/qiaomu-reader/package.json)）。已按目录安装时，更新此仓库后完整退出并重启 Desktop 即可加载，无需重新安装或授予版本豁免。
 
 目录安装会链接本地包，安装后不要移动或删除目录。上述三个原有插件包含预构建产物；Better Sidebar 不包含。源码更新不会自动替换已加载模块。乔木阅读保留原有重建方式，见 [UPSTREAM.md](UPSTREAM.md)。
 
