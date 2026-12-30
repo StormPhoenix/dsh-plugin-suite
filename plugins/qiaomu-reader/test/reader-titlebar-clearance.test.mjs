@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 
-const bundle = await build({ entryPoints: [new URL('../src/ui/theme.js', import.meta.url).pathname], bundle: true, write: false, format: 'cjs', external: ['react'] });
+const bundle = await build({ entryPoints: [fileURLToPath(new URL('../src/ui/theme.js', import.meta.url))], bundle: true, write: false, format: 'cjs', external: ['react'] });
 const module = { exports: {} };
 vm.runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require: () => ({}) });
 const { UI_CSS } = module.exports;

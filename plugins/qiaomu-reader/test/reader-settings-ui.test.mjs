@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { LIBRARY_MESSAGES } from '../src/ui/library-locale.js';
 
-const result = await build({ entryPoints: [new URL('../src/ui/panel-settings.js', import.meta.url).pathname], bundle: true, write: false, format: 'cjs', platform: 'browser', external: ['react'] });
+const result = await build({ entryPoints: [fileURLToPath(new URL('../src/ui/panel-settings.js', import.meta.url))], bundle: true, write: false, format: 'cjs', platform: 'browser', external: ['react'] });
 const module = { exports: {} };
 const react = { createElement: (type, props, ...children) => ({type, props: props || {}, children: children.flat(Infinity)}), useEffect() {}, Fragment: 'fragment' };
 vm.runInNewContext(result.outputFiles[0].text, {module, exports:module.exports, require: () => react});

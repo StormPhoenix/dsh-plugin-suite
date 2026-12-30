@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { LIBRARY_MESSAGES } from '../src/ui/library-locale.js';
 
 // Observe component output and event handlers without a second React installation.
 async function load(entry) {
-  const result = await build({ entryPoints: [new URL(entry, import.meta.url).pathname], bundle: true, write: false, format: 'cjs', platform: 'browser', external: ['react', 'react-dom'] });
+  const result = await build({ entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], bundle: true, write: false, format: 'cjs', platform: 'browser', external: ['react', 'react-dom'] });
   const module = { exports: {} };
   const react = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
