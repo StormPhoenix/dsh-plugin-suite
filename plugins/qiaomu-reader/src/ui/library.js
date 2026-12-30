@@ -3,7 +3,7 @@ import * as React from 'react';
 import { ImportQueueView } from './import-queue.js';
 import { BookTagChips, BookTagEditor, TagChip, TagFilter, TagOverlay, catalogOf, editableTags, matchesTags, tagText } from './library-tags.js';
 import { formatBytes, formatPercent, truncate } from './format.js';
-import { IconBook, IconClose, IconFullscreen, IconImport, IconLibrary, IconRefresh, IconTrash, IconSearch, IconHighlight, IconNext, IconNote, IconMore } from './icons.js';
+import { IconBook, IconClose, IconExport, IconFullscreen, IconImport, IconLibrary, IconRefresh, IconTrash, IconSearch, IconHighlight, IconNext, IconNote, IconMore } from './icons.js';
 
 const h = React.createElement;
 const MAX_STATE_LOADS = 80;
@@ -49,7 +49,7 @@ function Cover({ book }) {
     cover ? h('img', { src: cover, alt: '', loading: 'lazy', onError: event => { event.currentTarget.hidden = true; } }) : null);
 }
 
-function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRename }) {
+function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRename, onExport }) {
   const id = book.id;
   const progress = ui.progressOfBook(id);
   const state = ui.readingStateOf(id);
@@ -64,6 +64,8 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
       ui.setPanel(panel);
     }
   };
+  const activate = () => (selecting ? onSelect() : ui.openBook(id));
+  const activateHighlights = () => (selecting ? onSelect() : openPanel('highlights'));
   const remove = () => {
     setMenu(false);
     const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
@@ -76,14 +78,24 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
   const action = (Icon, key, fallback, onClick, danger = false) => h('button', {
     type: 'button', className: danger ? 'is-danger' : '', onClick,
   }, h(Icon, { width: 16, height: 16 }), tr(ui, key, fallback));
-  return h('div', { className: `qmr-book-row${menu ? ' is-menu-open' : ''}${selecting && selected ? ' is-selected' : ''}`, role: 'listitem' },
+  return h('div', {
+    className: `qmr-book-row${menu ? ' is-menu-open' : ''}${selecting && selected ? ' is-selected' : ''}`,
+    role: 'listitem',
+    onClick: selecting ? (event) => {
+      const target = event.target;
+      if (target && target.closest && target.closest('button, input, a, label')) return;
+      onSelect();
+    } : undefined,
+  },
     h('div', { className: 'qmr-book-primary' }, selecting ? h('input', { type: 'checkbox', checked: selected,
       'aria-label': tagText(ui, 'selectBook', { title: book.title || id }), onChange: onSelect }) : null,
     h('button', {
       type: 'button', className: 'qmr-book-open', disabled: busy,
       title: book.title || id,
-      'aria-label': tr(ui, 'openBook', '打开《{title}》', { title: book.title || id }),
-      onClick: () => ui.openBook(id),
+      'aria-label': selecting
+        ? tagText(ui, 'selectBook', { title: book.title || id })
+        : tr(ui, 'openBook', '打开《{title}》', { title: book.title || id }),
+      onClick: activate,
     }, h(Cover, { book }), h('span', { className: 'qmr-book-copy' },
       h('span', { className: 'qmr-book-title' }, book.title || id),
       h('span', { className: 'qmr-book-author' }, book.author || tr(ui, 'unknownAuthor', '未知作者')),
@@ -92,7 +104,7 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
     h('div', { className: `qmr-book-progress${state === 'new' ? ' is-unread' : ''}` },
       h('span', null, busy ? tr(ui, 'opening', '打开中…') : progressText),
       state !== 'new' ? h('span', { className: 'qmr-book-track', 'aria-hidden': 'true' }, h('span', { style: { width: `${Math.round(progress * 100)}%` } })) : null),
-    h('button', { type: 'button', className: 'qmr-book-highlights', disabled: busy, onClick: () => openPanel('highlights'),
+    h('button', { type: 'button', className: 'qmr-book-highlights', disabled: busy, onClick: activateHighlights,
       title: tr(ui, 'highlightsCount', '{count} 条划线', { count: highlights }),
       'aria-label': tr(ui, 'bookHighlights', '查看《{title}》的 {count} 条划线', { title: book.title || id, count: highlights }),
     }, highlights > 0 ? h(React.Fragment, null, h(IconHighlight, { width: 14, height: 14 }), highlights) : h('span', { 'aria-hidden': 'true' }, '—')),
@@ -107,10 +119,37 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
         !editableTags(ui) ? h('p', { className: 'qmr-muted' }, tagText(ui, 'offline')) : null,
         !ui.isStarterBook?.(id) ? h('button', { type: 'button', disabled: !ui.canRenameBook?.(id), onClick: () => { triggerRef.current?.focus(); setMenu(false); onRename(book); } }, renameText(ui, 'action')) : null,
         !ui.isStarterBook?.(id) && !ui.canRenameBook?.(id) ? h('p', { className: 'qmr-muted' }, renameText(ui, 'unavailable')) : null,
+        action(IconExport, 'exportBook', '导出书籍', () => { triggerRef.current?.focus(); setMenu(false); return onExport?.(id); }),
         action(IconNote, 'notes', '阅读笔记', () => openPanel('notes')),
         action(IconHighlight, 'highlights', '查看划线', () => openPanel('highlights')),
         h('div', { className: 'qmr-book-menu-meta' }, `${String(book.format || 'epub').toUpperCase()}${formatBytes(book.bytes) ? ` · ${formatBytes(book.bytes)}` : ''}`),
         action(IconTrash, 'delete', '从书库删除', remove, true))) : null));
+}
+
+/**
+ * 导出重名冲突对话框：用户选择取消导出、跳过重名或覆盖重名。
+ * @param {object} props
+ * @param {object} props.ui 控制器
+ * @param {string[]} props.filenames 冲突文件名
+ * @param {string} [props.targetDir] 目标目录
+ * @param {() => void} props.onCancel 取消导出
+ * @param {(choice: 'skip' | 'overwrite') => void} props.onChoose 选择处理方式
+ * @returns {React.ReactElement}
+ */
+export function ExportConflictDialog({ ui, filenames, targetDir, onCancel, onChoose }) {
+  const names = Array.isArray(filenames) ? filenames : [];
+  const shown = names.slice(0, 20);
+  return h(TagOverlay, { ui, title: tr(ui, 'exportConflictTitle', '导出文件名冲突'), onClose: onCancel },
+    h('p', { className: 'qmr-muted' }, tr(ui, 'exportConflictLead', '以下导出文件名重名，请选择处理方式：')),
+    targetDir ? h('p', { className: 'qmr-muted qmr-small' }, targetDir) : null,
+    h('ul', { className: 'qmr-export-conflicts' }, shown.map((name) => h('li', { key: name }, name))),
+    names.length > shown.length
+      ? h('p', { className: 'qmr-muted qmr-small' }, tr(ui, 'exportConflictMore', '另有 {count} 个同名文件', { count: names.length - shown.length }))
+      : null,
+    h('footer', { className: 'qmr-actions' },
+      h('button', { type: 'button', className: 'qmr-btn', onClick: onCancel }, tr(ui, 'exportCancel', '取消导出')),
+      h('button', { type: 'button', className: 'qmr-btn', onClick: () => onChoose('skip') }, tr(ui, 'exportSkip', '跳过重名')),
+      h('button', { type: 'button', className: 'qmr-btn qmr-tag-primary', onClick: () => onChoose('overwrite') }, tr(ui, 'exportOverwrite', '覆盖重名'))));
 }
 
 export function LibraryView({ ui }) {
@@ -135,6 +174,8 @@ export function LibraryView({ ui }) {
   const [renameTarget, setRenameTarget] = React.useState(null);
   const [selecting, setSelecting] = React.useState(false);
   const [selected, setSelected] = React.useState([]);
+  const [exportDialog, setExportDialog] = React.useState(null);
+  const [exporting, setExporting] = React.useState(false);
   const closeDialog = React.useMemo(() => () => setDialog(null), []);
   const closeRename = React.useMemo(() => () => setRenameTarget(null), []);
   const finishSelection = React.useMemo(() => () => { setSelected([]); setSelecting(false); }, []);
@@ -171,6 +212,77 @@ export function LibraryView({ ui }) {
   }, [books, query, sort, filter, format, statesVersion, dataRevision, tagIds, tagMode, untagged, ui]);
   const pickFile = () => {
     try { fileRef.current?.click(); } catch (_error) { ui.toast(tr(ui, 'pickerError', '当前环境无法打开文件选择器'), 'warn'); }
+  };
+  const reportExport = (result) => {
+    if (!result || result.ok === false) {
+      ui.toast(tr(ui, 'exportFailed', '导出失败：{error}', { error: (result && result.error) || '' }), 'error');
+      return;
+    }
+    const exported = Array.isArray(result.exported) ? result.exported.length : 0;
+    const skipped = (Array.isArray(result.skipped) ? result.skipped.length : 0) + (Array.isArray(result.missing) ? result.missing.length : 0);
+    const failed = Array.isArray(result.errors) ? result.errors.length : 0;
+    if (exported === 0 && failed > 0) {
+      const reason = result.errors?.[0]?.reason || '';
+      ui.toast(tr(ui, 'exportFailed', '导出失败：{error}', { error: reason }), 'error');
+      return;
+    }
+    if (skipped > 0 || failed > 0) {
+      ui.toast(tr(ui, 'exportPartial', '导出完成：成功 {exported} 本，跳过 {skipped} 本，失败 {failed} 本', { exported, skipped, failed }), failed > 0 ? 'warn' : 'ok');
+      return;
+    }
+    ui.toast(tr(ui, 'exportSuccess', '已导出 {count} 本', { count: exported }), 'ok');
+  };
+  const executeExport = async (bookIds, targetDir, onConflict) => {
+    setExporting(true);
+    try {
+      const result = await ui.exportBooks({ bookIds, targetDir, ...(onConflict ? { onConflict } : {}) });
+      reportExport(result);
+      return result;
+    } catch (error) {
+      ui.toast(tr(ui, 'exportFailed', '导出失败：{error}', { error: error instanceof Error ? error.message : String(error || '') }), 'error');
+      return null;
+    } finally {
+      setExporting(false);
+    }
+  };
+  const startExport = async (bookIds) => {
+    if (exporting) return;
+    const ids = Array.isArray(bookIds) ? bookIds.filter(Boolean) : [];
+    if (!ids.length) return;
+    let picked;
+    try { picked = await ui.pickDirectory(); } catch (error) { picked = { ok: false, error: error instanceof Error ? error.message : String(error || '') }; }
+    if (!picked || picked.ok === false) {
+      ui.toast(tr(ui, 'exportFailed', '导出失败：{error}', { error: (picked && picked.error) || '' }), 'error');
+      return;
+    }
+    const targetDir = String(picked.path || '').trim();
+    if (!targetDir) return;
+    setExporting(true);
+    try {
+      const planned = await ui.exportBooks({ bookIds: ids, targetDir });
+      if (!planned || planned.ok === false) {
+        ui.toast(tr(ui, 'exportFailed', '导出失败：{error}', { error: (planned && planned.error) || '' }), 'error');
+        return;
+      }
+      const conflicts = Array.isArray(planned.conflicts) ? planned.conflicts : [];
+      if (conflicts.length) {
+        setExportDialog({ bookIds: ids, targetDir, filenames: conflicts });
+        return;
+      }
+      const result = await ui.exportBooks({ bookIds: ids, targetDir, onConflict: 'skip' });
+      reportExport(result);
+    } catch (error) {
+      ui.toast(tr(ui, 'exportFailed', '导出失败：{error}', { error: error instanceof Error ? error.message : String(error || '') }), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const chooseExportConflict = async (choice) => {
+    const pending = exportDialog;
+    if (!pending) return;
+    setExportDialog(null);
+    if (choice !== 'skip' && choice !== 'overwrite') return;
+    await executeExport(pending.bookIds, pending.targetDir, choice);
   };
   const clearFilters = () => ui.store.set({ libraryQuery: '', libraryFilter: 'all', libraryFormat: 'all', libraryTagIds: [], libraryTagMode: 'any', libraryUntagged: false });
   const hasFilters = filter !== 'all' || format !== 'all' || !!query.trim() || tagIds.length > 0 || untagged;
@@ -250,6 +362,8 @@ export function LibraryView({ ui }) {
           h('button', { type: 'button', className: 'qmr-btn', disabled: !selected.length, onClick: () => setSelected([]) }, tagText(ui, 'clearSelection')),
           h('button', { type: 'button', className: 'qmr-btn qmr-selection-add', disabled: !selected.length || !editableTags(ui), onClick: () => setDialog({ kind: 'edit', mode: 'add', bookIds: [...selected] }) }, tagText(ui, 'bulkAdd')),
           h('button', { type: 'button', className: 'qmr-btn', disabled: !selected.length || !editableTags(ui), onClick: () => setDialog({ kind: 'edit', mode: 'remove', bookIds: [...selected] }) }, tagText(ui, 'bulkRemove')),
+          h('button', { type: 'button', className: 'qmr-btn qmr-selection-export', disabled: !selected.length || exporting, onClick: () => startExport([...selected]) },
+            exporting ? tr(ui, 'exportRunning', '导出中…') : tr(ui, 'export', '导出')),
           h('button', { type: 'button', className: 'qmr-btn', onClick: finishSelection }, tagText(ui, 'exitSelection'))) : null,
         showLoading ? h('div', { className: 'qmr-busy', role: 'status' }, tr(ui, 'loading', '书库正在加载…'))
           : !visibleBooks.length ? h('div', { className: 'qmr-empty' }, h(IconBook, { width: 32, height: 32 }),
@@ -258,8 +372,9 @@ export function LibraryView({ ui }) {
             h('div', { className: 'qmr-empty-actions' }, books.length ? h('button', { type: 'button', className: 'qmr-btn', onClick: clearFilters }, tr(ui, 'clear', '清空筛选')) : importButton))
             : h(React.Fragment, null,
               h('div', { className: 'qmr-library-columns', 'aria-hidden': 'true' }, h('span', null, tr(ui, 'titleAuthor', '书名 / 作者')), h('span', null, tr(ui, 'format', '格式')), h('span', null, tr(ui, 'progress', '阅读进度')), h('span', null, tr(ui, 'annotations', '划线')), h('span')),
-              h('div', { className: 'qmr-book-list', role: 'list', 'aria-label': tr(ui, 'collection', '我的书目') }, visibleBooks.map(book => h(BookRow, { key: book.id, ui, book, busy: busyBookId === String(book.id), selecting, selected: selected.includes(book.id), onSelect: () => setSelected(ids => ids.includes(book.id) ? ids.filter(id => id !== book.id) : [...ids, book.id]), onRename: setRenameTarget, onEdit: id => setDialog({ kind: 'edit', mode: 'replace', bookIds: [id] }) }))))),
+              h('div', { className: 'qmr-book-list', role: 'list', 'aria-label': tr(ui, 'collection', '我的书目') }, visibleBooks.map(book => h(BookRow, { key: book.id, ui, book, busy: busyBookId === String(book.id), selecting, selected: selected.includes(book.id), onSelect: () => setSelected(ids => ids.includes(book.id) ? ids.filter(id => id !== book.id) : [...ids, book.id]), onRename: setRenameTarget, onEdit: id => setDialog({ kind: 'edit', mode: 'replace', bookIds: [id] }), onExport: id => startExport([id]) }))))),
       renameTarget ? h(RenameBookDialog, { key: renameTarget.id, ui, book: renameTarget, onClose: closeRename }) : null,
+      exportDialog ? h(ExportConflictDialog, { key: exportDialog.filenames.join('|'), ui, filenames: exportDialog.filenames, targetDir: exportDialog.targetDir, onCancel: () => setExportDialog(null), onChoose: chooseExportConflict }) : null,
       dialog?.kind === 'filter' ? h(TagFilter, { ui, ids: tagIds, mode: tagMode, untagged, onClose: closeDialog }) : null,
       dialog?.kind === 'edit' ? h(BookTagEditor, { key: `${dialog.mode}:${dialog.bookIds.join(',')}`, ui, bookIds: dialog.bookIds, mode: dialog.mode, onClose: closeDialog, onSuccess: dialog.mode === 'add' ? finishSelection : undefined }) : null));
 }

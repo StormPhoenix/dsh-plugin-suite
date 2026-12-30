@@ -224,6 +224,7 @@ export const UI_CSS = `
 .qmr-tag-choice{display:flex;align-items:center;gap:10px;padding:8px 0;min-height:40px;overflow-wrap:anywhere}
 .qmr-tag-choice input,.qmr-book-primary>input{flex:none;accent-color:var(--dsw-alias-brand-primary)}
 .qmr-tag-error{color:var(--dsw-alias-state-error-primary)}
+.qmr-export-conflicts{margin:0;padding:0 0 0 18px;max-height:180px;overflow:auto;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 .qmr-book-primary{display:flex;align-items:center;gap:10px;min-width:0}
 .qmr-book-primary .qmr-book-open{flex:1;min-width:0}
 .qmr-book-tags{display:flex;gap:5px;min-width:0;overflow:hidden}

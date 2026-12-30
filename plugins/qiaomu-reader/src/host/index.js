@@ -15,6 +15,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile, copyFile } from 
 import path from 'node:path';
 import { highlightLink } from '../core/backlink.js';
 import { mergeManagedNotes } from '../core/markdown-notes.js';
+import { buildExportEntries, detectExportConflicts } from '../core/export.js';
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol';
 
 /** 书库相对工作区根目录的文件夹名。 */
@@ -601,6 +602,58 @@ export function apply(ctx, config = {}) {
       await writeTextAtomic(notePath, markdown);
       return { markdown, path: notePath };
     },
+
+    /**
+     * 统一导出接口：规划并执行书籍导出，首版只导出源文件。
+     * 未传 onConflict 时只做预检，返回 entries / conflicts，不写任何文件；
+     * 传 'skip' 或 'overwrite' 时按策略写盘。未来扩展编辑后的属性、笔记时，
+     * 只需在 core/export.js 的 buildExportEntries 追加条目，此处流程不变。
+     * @param {object} request { bookIds: string[], targetDir: string, onConflict?: 'skip'|'overwrite', include?: object }
+     * @returns {Promise<object>}
+     */
+    async exportBooks(request) {
+      const targetDir = String(request?.targetDir || '').trim();
+      if (!targetDir || !path.isAbsolute(targetDir)) throw new Error('导出失败：目标目录无效');
+      const info = await stat(targetDir).catch(() => null);
+      if (!info || !info.isDirectory()) throw new Error('导出失败：目标目录不存在或不是文件夹');
+      const bookIds = Array.isArray(request?.bookIds) ? request.bookIds.map(String) : [];
+      if (bookIds.length === 0) throw new Error('导出失败：没有选中书籍');
+      const onConflict = request?.onConflict;
+      if (onConflict !== undefined && onConflict !== 'skip' && onConflict !== 'overwrite') {
+        throw new Error('导出失败：无效的冲突处理方式');
+      }
+      const paths = await ensureFolders();
+      const library = await readLibrary(paths);
+      const { entries, missing } = buildExportEntries(library, bookIds);
+      const existingNames = new Set(await readdir(targetDir).catch(() => []));
+      const { byBookId, filenames } = detectExportConflicts(entries, existingNames, process.platform === 'win32' || process.platform === 'darwin');
+      const planned = entries.map((entry) => ({ ...entry, conflict: byBookId.get(entry.bookId) || null }));
+      if (onConflict === undefined) {
+        return { planned: true, targetDir, entries: planned, conflicts: filenames, missing };
+      }
+      const exported = [];
+      const skipped = [];
+      const errors = [];
+      for (const entry of planned) {
+        if (entry.conflict && onConflict === 'skip') {
+          skipped.push({ bookId: entry.bookId, filename: entry.filename, reason: entry.conflict });
+          continue;
+        }
+        if (!entry.filename || !entry.sourceFile) {
+          errors.push({ bookId: entry.bookId, reason: '缺少源文件' });
+          continue;
+        }
+        try {
+          const source = safeJoin(paths.base, entry.sourceFile);
+          const target = safeJoin(targetDir, entry.filename);
+          await copyFile(source, target);
+          exported.push({ bookId: entry.bookId, filename: entry.filename });
+        } catch (error) {
+          errors.push({ bookId: entry.bookId, reason: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return { planned: false, targetDir, exported, skipped, errors, conflicts: filenames, missing };
+    },
   };
 
   /* ---- 人类命令 ---- */
@@ -683,6 +736,7 @@ export default class ReaderService extends TypertRemoteService {
   readBookBytes(request) { return this.api.readBookBytes(request.bookId); }
   highlights(request) { return this.api.highlights(request.bookId); }
   exportNotes(request) { return this.api.exportNotes(request.bookId); }
+  exportBooks(request) { return this.api.exportBooks(request); }
   createTag(request) { return this.api.createTag(request); }
   renameTag(request) { return this.api.renameTag(request); }
   deleteTag(request) { return this.api.deleteTag(request); }
@@ -710,7 +764,7 @@ export default class ReaderService extends TypertRemoteService {
   }
 }
 
-for (const name of ['info', 'library', 'importBook', 'renameBook', 'removeBook', 'loadState', 'saveState', 'readBookBytes', 'highlights', 'exportNotes', 'setReadingContext', 'createTag', 'renameTag', 'deleteTag', 'updateBookTags', 'migrateBookTags']) {
+for (const name of ['info', 'library', 'importBook', 'renameBook', 'removeBook', 'loadState', 'saveState', 'readBookBytes', 'highlights', 'exportNotes', 'exportBooks', 'setReadingContext', 'createTag', 'renameTag', 'deleteTag', 'updateBookTags', 'migrateBookTags']) {
   Remote(name)(ReaderService.prototype[name], {
     name, private: false, static: false,
     addInitializer(fn) { fn.call(Object.create(ReaderService.prototype)); },

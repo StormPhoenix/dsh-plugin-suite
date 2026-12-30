@@ -101043,6 +101043,18 @@ var LIBRARY_MESSAGES = {
       "notes": "\u9605\u8BFB\u7B14\u8BB0",
       "highlights": "\u67E5\u770B\u5212\u7EBF",
       "delete": "\u4ECE\u4E66\u5E93\u5220\u9664",
+      "export": "\u5BFC\u51FA",
+      "exportBook": "\u5BFC\u51FA\u4E66\u7C4D",
+      "exportRunning": "\u5BFC\u51FA\u4E2D\u2026",
+      "exportConflictTitle": "\u5BFC\u51FA\u6587\u4EF6\u540D\u51B2\u7A81",
+      "exportConflictLead": "\u4EE5\u4E0B\u5BFC\u51FA\u6587\u4EF6\u540D\u91CD\u540D\uFF0C\u8BF7\u9009\u62E9\u5904\u7406\u65B9\u5F0F\uFF1A",
+      "exportConflictMore": "\u53E6\u6709 {count} \u4E2A\u540C\u540D\u6587\u4EF6",
+      "exportCancel": "\u53D6\u6D88\u5BFC\u51FA",
+      "exportSkip": "\u8DF3\u8FC7\u91CD\u540D",
+      "exportOverwrite": "\u8986\u76D6\u91CD\u540D",
+      "exportSuccess": "\u5DF2\u5BFC\u51FA {count} \u672C",
+      "exportPartial": "\u5BFC\u51FA\u5B8C\u6210\uFF1A\u6210\u529F {exported} \u672C\uFF0C\u8DF3\u8FC7 {skipped} \u672C\uFF0C\u5931\u8D25 {failed} \u672C",
+      "exportFailed": "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}",
       "pickerError": "\u5F53\u524D\u73AF\u5883\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\u9009\u62E9\u5668",
       "importing": "\u5BFC\u5165\u4E2D\u2026",
       "import": "\u5BFC\u5165\u4E66\u7C4D",
@@ -101176,6 +101188,18 @@ var LIBRARY_MESSAGES = {
       "notes": "Reading notes",
       "highlights": "View highlights",
       "delete": "Remove from library",
+      "export": "Export",
+      "exportBook": "Export book",
+      "exportRunning": "Exporting\u2026",
+      "exportConflictTitle": "Duplicate export filenames",
+      "exportConflictLead": "These export filenames conflict. Choose how to continue:",
+      "exportConflictMore": "{count} more duplicate files",
+      "exportCancel": "Cancel export",
+      "exportSkip": "Skip duplicates",
+      "exportOverwrite": "Overwrite duplicates",
+      "exportSuccess": "{count} books exported",
+      "exportPartial": "Export finished: {exported} exported, {skipped} skipped, {failed} failed",
+      "exportFailed": "Export failed: {error}",
       "pickerError": "Unable to open the file picker",
       "categories": "Library categories",
       "filter": "Reading status",
@@ -102667,6 +102691,12 @@ function createDataLayer(options = {}) {
     if (!Array.isArray(snapshot?.tags) || !snapshot?.bookTags) throw new Error("TAG_INVALID_RESPONSE");
     library = normalizeLibrary({ ...library, tags: snapshot.tags, bookTags: snapshot.bookTags });
   }
+  async function exportBooks(request) {
+    if (host === null) throw new Error("\u5BBF\u4E3B\u4E66\u5E93\u672A\u5C31\u7EEA\uFF0C\u65E0\u6CD5\u5BFC\u51FA");
+    const result = await host.exportBooks(request);
+    if (!result || typeof result !== "object") throw new Error("\u5BFC\u51FA\u5931\u8D25\uFF1A\u5BBF\u4E3B\u8FD4\u56DE\u65E0\u6548\u7ED3\u679C");
+    return result;
+  }
   async function exportNotes(bookId) {
     const book = library.books.find((entry) => entry.id === bookId);
     const state = await ensureState(bookId);
@@ -102922,7 +102952,8 @@ function remoteHostApi(ctx) {
     saveState: (bookId, state) => call("saveState", { bookId, state }),
     readBookBytes: (bookId) => call("readBookBytes", { bookId }),
     highlights: (bookId) => call("highlights", { bookId }),
-    exportNotes: (bookId) => call("exportNotes", { bookId })
+    exportNotes: (bookId) => call("exportNotes", { bookId }),
+    exportBooks: (request) => call("exportBooks", request)
   };
 }
 
@@ -103286,6 +103317,7 @@ var UI_CSS = `
 .qmr-tag-choice{display:flex;align-items:center;gap:10px;padding:8px 0;min-height:40px;overflow-wrap:anywhere}
 .qmr-tag-choice input,.qmr-book-primary>input{flex:none;accent-color:var(--dsw-alias-brand-primary)}
 .qmr-tag-error{color:var(--dsw-alias-state-error-primary)}
+.qmr-export-conflicts{margin:0;padding:0 0 0 18px;max-height:180px;overflow:auto;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 .qmr-book-primary{display:flex;align-items:center;gap:10px;min-width:0}
 .qmr-book-primary .qmr-book-open{flex:1;min-width:0}
 .qmr-book-tags{display:flex;gap:5px;min-width:0;overflow:hidden}
@@ -104492,6 +104524,12 @@ function createController(getProps, store) {
     if (result && typeof result.markdown === "string" && result.markdown.trim()) return result.markdown;
     return toMarkdown(stateOr(id), bookOf(id), engineOf(id));
   }
+  async function pickDirectory() {
+    return callAction("pickDirectory");
+  }
+  async function exportBooks(request) {
+    return callAction("exportBooks", request);
+  }
   async function copy(value, label = "\u5DF2\u590D\u5236") {
     const ok = await copyText(value);
     toast(ok ? label : "\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u6587\u672C", ok ? "ok" : "error");
@@ -104591,6 +104629,8 @@ function createController(getProps, store) {
     clearImports: () => callAction("clearImports"),
     removeBook,
     exportNotes,
+    pickDirectory,
+    exportBooks,
     copy,
     attachOverlay,
     toggleFullscreen,
@@ -105055,7 +105095,7 @@ function Cover({ book }) {
     } }) : null
   );
 }
-function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRename }) {
+function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRename, onExport }) {
   const id = book.id;
   const progress = ui.progressOfBook(id);
   const state = ui.readingStateOf(id);
@@ -105070,6 +105110,8 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
       ui.setPanel(panel);
     }
   };
+  const activate = () => selecting ? onSelect() : ui.openBook(id);
+  const activateHighlights = () => selecting ? onSelect() : openPanel("highlights");
   const remove = () => {
     setMenu(false);
     const confirmed = typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(tr(ui, "deleteConfirm", "\u4ECE\u4E66\u5E93\u5220\u9664\u300A{title}\u300B\uFF1F\n\u53EA\u5220\u9664\u4E66\u5E93\u526F\u672C\uFF0C\u4E0D\u5F71\u54CD\u539F\u59CB\u6587\u4EF6\u3002", { title: book.title || id }));
@@ -105083,7 +105125,15 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
   }, h5(Icon, { width: 16, height: 16 }), tr(ui, key, fallback));
   return h5(
     "div",
-    { className: `qmr-book-row${menu ? " is-menu-open" : ""}${selecting && selected ? " is-selected" : ""}`, role: "listitem" },
+    {
+      className: `qmr-book-row${menu ? " is-menu-open" : ""}${selecting && selected ? " is-selected" : ""}`,
+      role: "listitem",
+      onClick: selecting ? (event) => {
+        const target = event.target;
+        if (target && target.closest && target.closest("button, input, a, label")) return;
+        onSelect();
+      } : void 0
+    },
     h5(
       "div",
       { className: "qmr-book-primary" },
@@ -105098,8 +105148,8 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
         className: "qmr-book-open",
         disabled: busy,
         title: book.title || id,
-        "aria-label": tr(ui, "openBook", "\u6253\u5F00\u300A{title}\u300B", { title: book.title || id }),
-        onClick: () => ui.openBook(id)
+        "aria-label": selecting ? tagText(ui, "selectBook", { title: book.title || id }) : tr(ui, "openBook", "\u6253\u5F00\u300A{title}\u300B", { title: book.title || id }),
+        onClick: activate
       }, h5(Cover, { book }), h5(
         "span",
         { className: "qmr-book-copy" },
@@ -105119,7 +105169,7 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
       type: "button",
       className: "qmr-book-highlights",
       disabled: busy,
-      onClick: () => openPanel("highlights"),
+      onClick: activateHighlights,
       title: tr(ui, "highlightsCount", "{count} \u6761\u5212\u7EBF", { count: highlights }),
       "aria-label": tr(ui, "bookHighlights", "\u67E5\u770B\u300A{title}\u300B\u7684 {count} \u6761\u5212\u7EBF", { title: book.title || id, count: highlights })
     }, highlights > 0 ? h5(React6.Fragment, null, h5(IconHighlight, { width: 14, height: 14 }), highlights) : h5("span", { "aria-hidden": "true" }, "\u2014")),
@@ -105154,12 +105204,36 @@ function BookRow({ ui, book, busy, selecting, selected, onSelect, onEdit, onRena
             onRename(book);
           } }, renameText(ui, "action")) : null,
           !ui.isStarterBook?.(id) && !ui.canRenameBook?.(id) ? h5("p", { className: "qmr-muted" }, renameText(ui, "unavailable")) : null,
+          action(IconExport, "exportBook", "\u5BFC\u51FA\u4E66\u7C4D", () => {
+            triggerRef.current?.focus();
+            setMenu(false);
+            return onExport?.(id);
+          }),
           action(IconNote, "notes", "\u9605\u8BFB\u7B14\u8BB0", () => openPanel("notes")),
           action(IconHighlight, "highlights", "\u67E5\u770B\u5212\u7EBF", () => openPanel("highlights")),
           h5("div", { className: "qmr-book-menu-meta" }, `${String(book.format || "epub").toUpperCase()}${formatBytes(book.bytes) ? ` \xB7 ${formatBytes(book.bytes)}` : ""}`),
           action(IconTrash, "delete", "\u4ECE\u4E66\u5E93\u5220\u9664", remove, true)
         )
       ) : null
+    )
+  );
+}
+function ExportConflictDialog({ ui, filenames, targetDir, onCancel, onChoose }) {
+  const names = Array.isArray(filenames) ? filenames : [];
+  const shown = names.slice(0, 20);
+  return h5(
+    TagOverlay,
+    { ui, title: tr(ui, "exportConflictTitle", "\u5BFC\u51FA\u6587\u4EF6\u540D\u51B2\u7A81"), onClose: onCancel },
+    h5("p", { className: "qmr-muted" }, tr(ui, "exportConflictLead", "\u4EE5\u4E0B\u5BFC\u51FA\u6587\u4EF6\u540D\u91CD\u540D\uFF0C\u8BF7\u9009\u62E9\u5904\u7406\u65B9\u5F0F\uFF1A")),
+    targetDir ? h5("p", { className: "qmr-muted qmr-small" }, targetDir) : null,
+    h5("ul", { className: "qmr-export-conflicts" }, shown.map((name) => h5("li", { key: name }, name))),
+    names.length > shown.length ? h5("p", { className: "qmr-muted qmr-small" }, tr(ui, "exportConflictMore", "\u53E6\u6709 {count} \u4E2A\u540C\u540D\u6587\u4EF6", { count: names.length - shown.length })) : null,
+    h5(
+      "footer",
+      { className: "qmr-actions" },
+      h5("button", { type: "button", className: "qmr-btn", onClick: onCancel }, tr(ui, "exportCancel", "\u53D6\u6D88\u5BFC\u51FA")),
+      h5("button", { type: "button", className: "qmr-btn", onClick: () => onChoose("skip") }, tr(ui, "exportSkip", "\u8DF3\u8FC7\u91CD\u540D")),
+      h5("button", { type: "button", className: "qmr-btn qmr-tag-primary", onClick: () => onChoose("overwrite") }, tr(ui, "exportOverwrite", "\u8986\u76D6\u91CD\u540D"))
     )
   );
 }
@@ -105185,6 +105259,8 @@ function LibraryView({ ui }) {
   const [renameTarget, setRenameTarget] = React6.useState(null);
   const [selecting, setSelecting] = React6.useState(false);
   const [selected, setSelected] = React6.useState([]);
+  const [exportDialog, setExportDialog] = React6.useState(null);
+  const [exporting, setExporting] = React6.useState(false);
   const closeDialog = React6.useMemo(() => () => setDialog(null), []);
   const closeRename = React6.useMemo(() => () => setRenameTarget(null), []);
   const finishSelection = React6.useMemo(() => () => {
@@ -105227,6 +105303,81 @@ function LibraryView({ ui }) {
     } catch (_error) {
       ui.toast(tr(ui, "pickerError", "\u5F53\u524D\u73AF\u5883\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\u9009\u62E9\u5668"), "warn");
     }
+  };
+  const reportExport = (result) => {
+    if (!result || result.ok === false) {
+      ui.toast(tr(ui, "exportFailed", "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}", { error: result && result.error || "" }), "error");
+      return;
+    }
+    const exported = Array.isArray(result.exported) ? result.exported.length : 0;
+    const skipped = (Array.isArray(result.skipped) ? result.skipped.length : 0) + (Array.isArray(result.missing) ? result.missing.length : 0);
+    const failed = Array.isArray(result.errors) ? result.errors.length : 0;
+    if (exported === 0 && failed > 0) {
+      const reason = result.errors?.[0]?.reason || "";
+      ui.toast(tr(ui, "exportFailed", "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}", { error: reason }), "error");
+      return;
+    }
+    if (skipped > 0 || failed > 0) {
+      ui.toast(tr(ui, "exportPartial", "\u5BFC\u51FA\u5B8C\u6210\uFF1A\u6210\u529F {exported} \u672C\uFF0C\u8DF3\u8FC7 {skipped} \u672C\uFF0C\u5931\u8D25 {failed} \u672C", { exported, skipped, failed }), failed > 0 ? "warn" : "ok");
+      return;
+    }
+    ui.toast(tr(ui, "exportSuccess", "\u5DF2\u5BFC\u51FA {count} \u672C", { count: exported }), "ok");
+  };
+  const executeExport = async (bookIds, targetDir, onConflict) => {
+    setExporting(true);
+    try {
+      const result = await ui.exportBooks({ bookIds, targetDir, ...onConflict ? { onConflict } : {} });
+      reportExport(result);
+      return result;
+    } catch (error2) {
+      ui.toast(tr(ui, "exportFailed", "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}", { error: error2 instanceof Error ? error2.message : String(error2 || "") }), "error");
+      return null;
+    } finally {
+      setExporting(false);
+    }
+  };
+  const startExport = async (bookIds) => {
+    if (exporting) return;
+    const ids = Array.isArray(bookIds) ? bookIds.filter(Boolean) : [];
+    if (!ids.length) return;
+    let picked;
+    try {
+      picked = await ui.pickDirectory();
+    } catch (error2) {
+      picked = { ok: false, error: error2 instanceof Error ? error2.message : String(error2 || "") };
+    }
+    if (!picked || picked.ok === false) {
+      ui.toast(tr(ui, "exportFailed", "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}", { error: picked && picked.error || "" }), "error");
+      return;
+    }
+    const targetDir = String(picked.path || "").trim();
+    if (!targetDir) return;
+    setExporting(true);
+    try {
+      const planned = await ui.exportBooks({ bookIds: ids, targetDir });
+      if (!planned || planned.ok === false) {
+        ui.toast(tr(ui, "exportFailed", "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}", { error: planned && planned.error || "" }), "error");
+        return;
+      }
+      const conflicts = Array.isArray(planned.conflicts) ? planned.conflicts : [];
+      if (conflicts.length) {
+        setExportDialog({ bookIds: ids, targetDir, filenames: conflicts });
+        return;
+      }
+      const result = await ui.exportBooks({ bookIds: ids, targetDir, onConflict: "skip" });
+      reportExport(result);
+    } catch (error2) {
+      ui.toast(tr(ui, "exportFailed", "\u5BFC\u51FA\u5931\u8D25\uFF1A{error}", { error: error2 instanceof Error ? error2.message : String(error2 || "") }), "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+  const chooseExportConflict = async (choice) => {
+    const pending = exportDialog;
+    if (!pending) return;
+    setExportDialog(null);
+    if (choice !== "skip" && choice !== "overwrite") return;
+    await executeExport(pending.bookIds, pending.targetDir, choice);
   };
   const clearFilters = () => ui.store.set({ libraryQuery: "", libraryFilter: "all", libraryFormat: "all", libraryTagIds: [], libraryTagMode: "any", libraryUntagged: false });
   const hasFilters = filter !== "all" || format !== "all" || !!query.trim() || tagIds.length > 0 || untagged;
@@ -105376,6 +105527,11 @@ function LibraryView({ ui }) {
           h5("button", { type: "button", className: "qmr-btn", disabled: !selected.length, onClick: () => setSelected([]) }, tagText(ui, "clearSelection")),
           h5("button", { type: "button", className: "qmr-btn qmr-selection-add", disabled: !selected.length || !editableTags(ui), onClick: () => setDialog({ kind: "edit", mode: "add", bookIds: [...selected] }) }, tagText(ui, "bulkAdd")),
           h5("button", { type: "button", className: "qmr-btn", disabled: !selected.length || !editableTags(ui), onClick: () => setDialog({ kind: "edit", mode: "remove", bookIds: [...selected] }) }, tagText(ui, "bulkRemove")),
+          h5(
+            "button",
+            { type: "button", className: "qmr-btn qmr-selection-export", disabled: !selected.length || exporting, onClick: () => startExport([...selected]) },
+            exporting ? tr(ui, "exportRunning", "\u5BFC\u51FA\u4E2D\u2026") : tr(ui, "export", "\u5BFC\u51FA")
+          ),
           h5("button", { type: "button", className: "qmr-btn", onClick: finishSelection }, tagText(ui, "exitSelection"))
         ) : null,
         showLoading ? h5("div", { className: "qmr-busy", role: "status" }, tr(ui, "loading", "\u4E66\u5E93\u6B63\u5728\u52A0\u8F7D\u2026")) : !visibleBooks.length ? h5(
@@ -105389,10 +105545,11 @@ function LibraryView({ ui }) {
           React6.Fragment,
           null,
           h5("div", { className: "qmr-library-columns", "aria-hidden": "true" }, h5("span", null, tr(ui, "titleAuthor", "\u4E66\u540D / \u4F5C\u8005")), h5("span", null, tr(ui, "format", "\u683C\u5F0F")), h5("span", null, tr(ui, "progress", "\u9605\u8BFB\u8FDB\u5EA6")), h5("span", null, tr(ui, "annotations", "\u5212\u7EBF")), h5("span")),
-          h5("div", { className: "qmr-book-list", role: "list", "aria-label": tr(ui, "collection", "\u6211\u7684\u4E66\u76EE") }, visibleBooks.map((book) => h5(BookRow, { key: book.id, ui, book, busy: busyBookId === String(book.id), selecting, selected: selected.includes(book.id), onSelect: () => setSelected((ids) => ids.includes(book.id) ? ids.filter((id) => id !== book.id) : [...ids, book.id]), onRename: setRenameTarget, onEdit: (id) => setDialog({ kind: "edit", mode: "replace", bookIds: [id] }) })))
+          h5("div", { className: "qmr-book-list", role: "list", "aria-label": tr(ui, "collection", "\u6211\u7684\u4E66\u76EE") }, visibleBooks.map((book) => h5(BookRow, { key: book.id, ui, book, busy: busyBookId === String(book.id), selecting, selected: selected.includes(book.id), onSelect: () => setSelected((ids) => ids.includes(book.id) ? ids.filter((id) => id !== book.id) : [...ids, book.id]), onRename: setRenameTarget, onEdit: (id) => setDialog({ kind: "edit", mode: "replace", bookIds: [id] }), onExport: (id) => startExport([id]) })))
         )
       ),
       renameTarget ? h5(RenameBookDialog, { key: renameTarget.id, ui, book: renameTarget, onClose: closeRename }) : null,
+      exportDialog ? h5(ExportConflictDialog, { key: exportDialog.filenames.join("|"), ui, filenames: exportDialog.filenames, targetDir: exportDialog.targetDir, onCancel: () => setExportDialog(null), onChoose: chooseExportConflict }) : null,
       dialog?.kind === "filter" ? h5(TagFilter, { ui, ids: tagIds, mode: tagMode, untagged, onClose: closeDialog }) : null,
       dialog?.kind === "edit" ? h5(BookTagEditor, { key: `${dialog.mode}:${dialog.bookIds.join(",")}`, ui, bookIds: dialog.bookIds, mode: dialog.mode, onClose: closeDialog, onSuccess: dialog.mode === "add" ? finishSelection : void 0 }) : null
     )
@@ -108513,7 +108670,7 @@ var remoteCodec = () => ({
 });
 var REMOTE = {
   package: "qiaomu-reader-dsh",
-  descriptors: ["info", "library", "importBook", "renameBook", "removeBook", "loadState", "saveState", "readBookBytes", "highlights", "exportNotes", "setReadingContext", "createTag", "renameTag", "deleteTag", "updateBookTags", "migrateBookTags"].map((method) => ({
+  descriptors: ["info", "library", "importBook", "renameBook", "removeBook", "loadState", "saveState", "readBookBytes", "highlights", "exportNotes", "exportBooks", "setReadingContext", "createTag", "renameTag", "deleteTag", "updateBookTags", "migrateBookTags"].map((method) => ({
     id: `qiaomu-reader-dsh#qiaomuReader/${method}`,
     service: "qiaomuReader",
     namespace: "qiaomuReader",
@@ -108540,6 +108697,24 @@ function pickComponent(module2, names, label) {
 function apply(ctx) {
   const data = createDataLayer();
   const chatApi = nativeChatBridge(ctx);
+  let pickDirectory = async () => ({ ok: false, error: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u9009\u62E9\u5BFC\u51FA\u76EE\u5F55" });
+  ctx.inject(["remote", "remote:directoryPicker"], (scope) => {
+    pickDirectory = async () => {
+      try {
+        const result = await scope.remote.directoryPicker.pick();
+        if (!result || result.ok === false) {
+          const failure = result?.error;
+          return { ok: false, error: (typeof failure === "string" ? failure : failure?.message) || "\u76EE\u5F55\u9009\u62E9\u5931\u8D25\u6216\u5DF2\u53D6\u6D88" };
+        }
+        return { ok: true, path: result.value || null };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    };
+    return () => {
+      pickDirectory = async () => ({ ok: false, error: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u9009\u62E9\u5BFC\u51FA\u76EE\u5F55" });
+    };
+  });
   const store = createUiStore({
     visible: false,
     view: "library",
@@ -108678,6 +108853,10 @@ function apply(ctx) {
           return { ok: false, error: error instanceof Error ? error.message : String(error) };
         }
       },
+      /** 打开原生目录选择器，返回用户选定的绝对路径。 */
+      pickDirectory: () => pickDirectory(),
+      /** 统一导出接口（规划 / 执行 books 源文件导出）。 */
+      exportBooks: (request) => data.exportBooks(request),
       /** 关闭浮层。 */
       close() {
         closeReader();

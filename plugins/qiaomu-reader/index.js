@@ -158,6 +158,62 @@ ${block}
 `;
 }
 
+// src/core/export.js
+var FORMATS = ["epub", "pdf", "txt"];
+var RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+function exportFileNameOf(book) {
+  const format = typeof book?.format === "string" ? book.format.toLowerCase() : "";
+  if (!FORMATS.includes(format)) return null;
+  const raw = String(book?.title || book?.id || "\u672A\u547D\u540D").normalize("NFC");
+  let stem = raw.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_").replace(/\s+/g, " ").trim().replace(/[. ]+$/g, "");
+  stem = [...stem].slice(0, 120).join("").replace(/[. ]+$/g, "");
+  if (!stem) stem = String(book?.id || "book");
+  if (RESERVED.test(stem)) stem = `_${stem}`;
+  return `${stem}.${format}`;
+}
+function buildExportEntries(library, bookIds) {
+  const books = Array.isArray(library?.books) ? library.books : [];
+  const byId = new Map(books.map((book) => [String(book.id), book]));
+  const entries = [];
+  const missing = [];
+  for (const id of bookIds) {
+    const book = byId.get(String(id));
+    if (!book) {
+      missing.push(String(id));
+      continue;
+    }
+    entries.push({
+      bookId: String(book.id),
+      kind: "source",
+      filename: exportFileNameOf(book),
+      sourceFile: typeof book.file === "string" ? book.file : null,
+      title: typeof book.title === "string" ? book.title : String(book.id)
+    });
+  }
+  return { entries, missing };
+}
+function detectExportConflicts(entries, existingNames, caseInsensitive = false) {
+  const norm = (value) => caseInsensitive ? String(value).toLowerCase() : value;
+  const existing = new Set([...existingNames].map(norm));
+  const seen = /* @__PURE__ */ new Set();
+  const filenames = /* @__PURE__ */ new Set();
+  const byBookId = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    const name2 = entry.filename;
+    if (!name2) continue;
+    const key = norm(name2);
+    if (existing.has(key)) {
+      byBookId.set(entry.bookId, "existing");
+      filenames.add(name2);
+    } else if (seen.has(key)) {
+      byBookId.set(entry.bookId, "duplicate");
+      filenames.add(name2);
+    }
+    seen.add(key);
+  }
+  return { byBookId, filenames: [...filenames] };
+}
+
 // src/host/index.js
 import { TypertRemoteService, Remote } from "@deepseek-ai/dsh-typert-protocol";
 var LIBRARY_FOLDER = "\u4E54\u6728\u9605\u8BFB";
@@ -569,6 +625,50 @@ function apply(ctx, config = {}) {
       const markdown = mergeManagedNotes(existing, lines.join("\n"));
       await writeTextAtomic(notePath, markdown);
       return { markdown, path: notePath };
+    },
+    
+    async exportBooks(request) {
+      const targetDir = String(request?.targetDir || "").trim();
+      if (!targetDir || !path.isAbsolute(targetDir)) throw new Error("\u5BFC\u51FA\u5931\u8D25\uFF1A\u76EE\u6807\u76EE\u5F55\u65E0\u6548");
+      const info = await stat(targetDir).catch(() => null);
+      if (!info || !info.isDirectory()) throw new Error("\u5BFC\u51FA\u5931\u8D25\uFF1A\u76EE\u6807\u76EE\u5F55\u4E0D\u5B58\u5728\u6216\u4E0D\u662F\u6587\u4EF6\u5939");
+      const bookIds = Array.isArray(request?.bookIds) ? request.bookIds.map(String) : [];
+      if (bookIds.length === 0) throw new Error("\u5BFC\u51FA\u5931\u8D25\uFF1A\u6CA1\u6709\u9009\u4E2D\u4E66\u7C4D");
+      const onConflict = request?.onConflict;
+      if (onConflict !== void 0 && onConflict !== "skip" && onConflict !== "overwrite") {
+        throw new Error("\u5BFC\u51FA\u5931\u8D25\uFF1A\u65E0\u6548\u7684\u51B2\u7A81\u5904\u7406\u65B9\u5F0F");
+      }
+      const paths = await ensureFolders();
+      const library = await readLibrary(paths);
+      const { entries, missing } = buildExportEntries(library, bookIds);
+      const existingNames = new Set(await readdir(targetDir).catch(() => []));
+      const { byBookId, filenames } = detectExportConflicts(entries, existingNames, process.platform === "win32" || process.platform === "darwin");
+      const planned = entries.map((entry) => ({ ...entry, conflict: byBookId.get(entry.bookId) || null }));
+      if (onConflict === void 0) {
+        return { planned: true, targetDir, entries: planned, conflicts: filenames, missing };
+      }
+      const exported = [];
+      const skipped = [];
+      const errors = [];
+      for (const entry of planned) {
+        if (entry.conflict && onConflict === "skip") {
+          skipped.push({ bookId: entry.bookId, filename: entry.filename, reason: entry.conflict });
+          continue;
+        }
+        if (!entry.filename || !entry.sourceFile) {
+          errors.push({ bookId: entry.bookId, reason: "\u7F3A\u5C11\u6E90\u6587\u4EF6" });
+          continue;
+        }
+        try {
+          const source = safeJoin(paths.base, entry.sourceFile);
+          const target = safeJoin(targetDir, entry.filename);
+          await copyFile(source, target);
+          exported.push({ bookId: entry.bookId, filename: entry.filename });
+        } catch (error) {
+          errors.push({ bookId: entry.bookId, reason: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return { planned: false, targetDir, exported, skipped, errors, conflicts: filenames, missing };
     }
   };
   ctx.effect(() => {
@@ -670,6 +770,9 @@ var ReaderService = class extends TypertRemoteService {
   exportNotes(request) {
     return this.api.exportNotes(request.bookId);
   }
+  exportBooks(request) {
+    return this.api.exportBooks(request);
+  }
   createTag(request) {
     return this.api.createTag(request);
   }
@@ -709,7 +812,7 @@ ${JSON.stringify(material)}
     return { ok: true };
   }
 };
-for (const name2 of ["info", "library", "importBook", "renameBook", "removeBook", "loadState", "saveState", "readBookBytes", "highlights", "exportNotes", "setReadingContext", "createTag", "renameTag", "deleteTag", "updateBookTags", "migrateBookTags"]) {
+for (const name2 of ["info", "library", "importBook", "renameBook", "removeBook", "loadState", "saveState", "readBookBytes", "highlights", "exportNotes", "exportBooks", "setReadingContext", "createTag", "renameTag", "deleteTag", "updateBookTags", "migrateBookTags"]) {
   Remote(name2)(ReaderService.prototype[name2], {
     name: name2,
     private: false,

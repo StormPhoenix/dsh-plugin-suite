@@ -29,7 +29,7 @@ const remoteCodec = () => ({
 });
 const REMOTE = {
   package: 'qiaomu-reader-dsh',
-  descriptors: ['info', 'library', 'importBook', 'renameBook', 'removeBook', 'loadState', 'saveState', 'readBookBytes', 'highlights', 'exportNotes', 'setReadingContext', 'createTag', 'renameTag', 'deleteTag', 'updateBookTags', 'migrateBookTags'].map((method) => ({
+  descriptors: ['info', 'library', 'importBook', 'renameBook', 'removeBook', 'loadState', 'saveState', 'readBookBytes', 'highlights', 'exportNotes', 'exportBooks', 'setReadingContext', 'createTag', 'renameTag', 'deleteTag', 'updateBookTags', 'migrateBookTags'].map((method) => ({
     id: `qiaomu-reader-dsh#qiaomuReader/${method}`,
     service: 'qiaomuReader', namespace: 'qiaomuReader', method,
     invocation: { kind: 'direct' },
@@ -71,6 +71,24 @@ export function apply(ctx) {
   // 数据面：宿主半能连上就连，连不上退化为「内置书 + 浏览器缓存」。
   const data = createDataLayer();
   const chatApi = nativeChatBridge(ctx);
+
+  // 原生目录选择器：owner 授权可用时才注入，缺失时导出功能给出可读提示。
+  let pickDirectory = async () => ({ ok: false, error: '当前环境不支持选择导出目录' });
+  ctx.inject(['remote', 'remote:directoryPicker'], (scope) => {
+    pickDirectory = async () => {
+      try {
+        const result = await scope.remote.directoryPicker.pick();
+        if (!result || result.ok === false) {
+          const failure = result?.error;
+          return { ok: false, error: (typeof failure === 'string' ? failure : failure?.message) || '目录选择失败或已取消' };
+        }
+        return { ok: true, path: result.value || null };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    };
+    return () => { pickDirectory = async () => ({ ok: false, error: '当前环境不支持选择导出目录' }); };
+  });
 
   // UI 状态容器：全屏浮层的可见性、当前书、当前面板都住在这里。
   const store = createUiStore({
@@ -231,6 +249,12 @@ export function apply(ctx) {
           return { ok: false, error: error instanceof Error ? error.message : String(error) };
         }
       },
+
+      /** 打开原生目录选择器，返回用户选定的绝对路径。 */
+      pickDirectory: () => pickDirectory(),
+
+      /** 统一导出接口（规划 / 执行 books 源文件导出）。 */
+      exportBooks: (request) => data.exportBooks(request),
 
       /** 关闭浮层。 */
       close() {

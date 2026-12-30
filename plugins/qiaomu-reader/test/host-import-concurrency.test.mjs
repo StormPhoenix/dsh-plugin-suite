@@ -315,3 +315,42 @@ test('independent apply instances do not share their mutation queue', async (t) 
     first.api.exportNotes = originalExport;
   }
 });
+
+test('exportBooks writes renamed source files and applies skip/overwrite conflict policies', async (t) => {
+  const app = await harness(t);
+  const first = await app.api.import(upload('first content', 'First'));
+  const second = await app.api.import(upload('second content', 'Second'));
+  await app.api.renameBook({ bookId: first.book.id, title: 'Renamed/One' });
+  const target = await mkdtemp(path.join(tmpdir(), 'qiaomu-export-'));
+  t.after(async () => { await rm(target, { recursive: true, force: true }); });
+  const ids = [first.book.id, second.book.id];
+
+  const planned = await app.api.exportBooks({ bookIds: ids, targetDir: target });
+  assert.equal(planned.planned, true);
+  assert.deepEqual(planned.conflicts, []);
+  assert.deepEqual(planned.entries.map((entry) => entry.filename), ['Renamed_One.txt', 'Second.txt']);
+  assert.deepEqual(await readdir(target), []);
+
+  const executed = await app.api.exportBooks({ bookIds: ids, targetDir: target, onConflict: 'skip' });
+  assert.equal(executed.planned, false);
+  assert.equal(executed.exported.length, 2);
+  assert.equal(await readFile(path.join(target, 'Renamed_One.txt'), 'utf8'), 'first content');
+  assert.equal(await readFile(path.join(target, 'Second.txt'), 'utf8'), 'second content');
+
+  await writeFile(path.join(target, 'Renamed_One.txt'), 'OLD');
+  const conflictPlan = await app.api.exportBooks({ bookIds: [first.book.id], targetDir: target });
+  assert.deepEqual(conflictPlan.conflicts, ['Renamed_One.txt']);
+  assert.equal(conflictPlan.entries[0].conflict, 'existing');
+
+  const skipped = await app.api.exportBooks({ bookIds: [first.book.id], targetDir: target, onConflict: 'skip' });
+  assert.deepEqual(skipped.skipped.map((entry) => entry.filename), ['Renamed_One.txt']);
+  assert.equal(await readFile(path.join(target, 'Renamed_One.txt'), 'utf8'), 'OLD');
+
+  const overwritten = await app.api.exportBooks({ bookIds: [first.book.id], targetDir: target, onConflict: 'overwrite' });
+  assert.deepEqual(overwritten.exported.map((entry) => entry.filename), ['Renamed_One.txt']);
+  assert.equal(await readFile(path.join(target, 'Renamed_One.txt'), 'utf8'), 'first content');
+
+  await assert.rejects(app.api.exportBooks({ bookIds: ids, targetDir: 'relative-dir' }), /目标目录无效/);
+  await assert.rejects(app.api.exportBooks({ bookIds: ids, targetDir: path.join(app.root, 'missing-dir') }), /目标目录不存在/);
+  await assert.rejects(app.api.exportBooks({ bookIds: [], targetDir: target }), /没有选中书籍/);
+});

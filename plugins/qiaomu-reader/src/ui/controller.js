@@ -882,6 +882,16 @@ export function createController(getProps, store) {
     return toMarkdown(stateOr(id), bookOf(id), engineOf(id));
   }
 
+  /** 打开原生目录选择器，返回 { ok, path }。 */
+  async function pickDirectory() {
+    return callAction('pickDirectory');
+  }
+
+  /** 统一导出接口：规划 / 执行书籍导出。 */
+  async function exportBooks(request) {
+    return callAction('exportBooks', request);
+  }
+
   /** 复制文本 + 提示 */
   async function copy(value, label = '已复制') {
     const ok = await copyText(value);
@@ -984,6 +994,8 @@ export function createController(getProps, store) {
     clearImports: () => callAction('clearImports'),
     removeBook,
     exportNotes,
+    pickDirectory,
+    exportBooks,
     copy,
     attachOverlay,
     toggleFullscreen,

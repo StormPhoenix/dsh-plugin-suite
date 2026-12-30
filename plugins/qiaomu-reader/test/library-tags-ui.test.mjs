@@ -264,4 +264,99 @@ test('dialogs use portals, dismiss on outside and Escape and restore invoking fo
 
 test('tag dictionaries expose matching English and Chinese keys', () => {
   assert.deepEqual(Object.keys(LIBRARY_MESSAGES.en.catalog.tags).sort(), Object.keys(LIBRARY_MESSAGES.zh.catalog.tags).sort());
+  assert.deepEqual(Object.keys(LIBRARY_MESSAGES.en.catalog).sort(), Object.keys(LIBRARY_MESSAGES.zh.catalog).sort());
+});
+
+for (const language of ['zh', 'en']) test(`selection mode toggles from checkbox, row body and open button without opening books (${language})`, async (t) => {
+  const r = await renderer('../src/ui/library.js'); t.after(() => r.unmount());
+  const app = harness({}, language);
+  const opened = [];
+  app.ui.openBook = async id => { opened.push(id); return { ok: true }; };
+  const messages = LIBRARY_MESSAGES[language].catalog;
+  const render = () => r.render(r.exports.LibraryView, { ui: app.ui });
+  const rows = () => walk(root).filter(node => node.props.role === 'listitem');
+  const openButton = () => walk(root).find(node => node.props.className === 'qmr-book-open');
+  let root = render();
+  await openButton().props.onClick();
+  assert.deepEqual(opened, ['a']);
+  button(root, messages.tags.select).props.onClick(); root = render();
+  await openButton().props.onClick(); root = render();
+  assert.equal(opened.length, 1);
+  assert.equal(input(root, 'checkbox').props.checked, true);
+  rows()[0].props.onClick({ target: { closest: () => null } }); root = render();
+  assert.equal(input(root, 'checkbox').props.checked, false);
+  const highlight = walk(rows()[1]).find(node => node.props.className === 'qmr-book-highlights');
+  highlight.props.onClick(); root = render();
+  assert.equal(opened.length, 1);
+  assert.equal(walk(rows()[1]).find(node => node.type === 'input' && node.props.type === 'checkbox').props.checked, true);
+});
+
+for (const language of ['zh', 'en']) test(`batch export picks a directory, runs the export and resolves duplicate conflicts (${language})`, async (t) => {
+  const r = await renderer('../src/ui/library.js'); t.after(() => r.unmount());
+  const app = harness({}, language);
+  const messages = LIBRARY_MESSAGES[language].catalog;
+  const calls = app.calls;
+  app.ui.toast = (...args) => calls.push(['toast', ...args]);
+  app.ui.pickDirectory = async () => { calls.push(['pick']); return { ok: true, path: '/tmp/out' }; };
+  let preflight = { planned: true, targetDir: '/tmp/out', entries: [], conflicts: [], missing: [] };
+  app.ui.exportBooks = async request => {
+    calls.push(['export', JSON.parse(JSON.stringify(request))]);
+    if (request.onConflict === undefined) return preflight;
+    return { planned: false, targetDir: request.targetDir, exported: (request.bookIds || []).map(id => ({ bookId: id, filename: `${id}.epub` })), skipped: [], errors: [], missing: [] };
+  };
+  const render = () => r.render(r.exports.LibraryView, { ui: app.ui });
+  const dialog = () => walk(root).some(node => node.props.role === 'dialog');
+  let root = render();
+  button(root, messages.tags.select).props.onClick(); root = render();
+  input(root, 'checkbox').props.onChange(); root = render();
+  await button(root, messages.export).props.onClick(); root = render();
+  assert.deepEqual(calls, [
+    ['pick'],
+    ['export', { bookIds: ['a'], targetDir: '/tmp/out' }],
+    ['export', { bookIds: ['a'], targetDir: '/tmp/out', onConflict: 'skip' }],
+    ['toast', messages.exportSuccess.replace('{count}', '1'), 'ok'],
+  ]);
+
+  calls.length = 0;
+  preflight = { planned: true, targetDir: '/tmp/out', entries: [], conflicts: ['Alpha.epub'], missing: [] };
+  await button(root, messages.export).props.onClick(); root = render();
+  assert.ok(dialog());
+  button(root, messages.exportCancel).props.onClick(); root = render();
+  assert.ok(!dialog());
+  assert.deepEqual(calls.filter(entry => entry[0] === 'export'), [['export', { bookIds: ['a'], targetDir: '/tmp/out' }]]);
+
+  calls.length = 0;
+  await button(root, messages.export).props.onClick(); root = render();
+  await button(root, messages.exportOverwrite).props.onClick(); root = render();
+  assert.ok(!dialog());
+  assert.deepEqual(calls.filter(entry => entry[0] === 'export').at(-1), ['export', { bookIds: ['a'], targetDir: '/tmp/out', onConflict: 'overwrite' }]);
+
+  calls.length = 0;
+  await button(root, messages.export).props.onClick(); root = render();
+  await button(root, messages.exportSkip).props.onClick(); root = render();
+  assert.ok(!dialog());
+  assert.deepEqual(calls.filter(entry => entry[0] === 'export').at(-1), ['export', { bookIds: ['a'], targetDir: '/tmp/out', onConflict: 'skip' }]);
+});
+
+test('book row menu exposes export and runs the same export flow', async (t) => {
+  const r = await renderer('../src/ui/library.js'); t.after(() => r.unmount());
+  const app = harness();
+  const calls = app.calls;
+  app.ui.toast = (...args) => calls.push(['toast', ...args]);
+  app.ui.pickDirectory = async () => ({ ok: true, path: '/tmp/out' });
+  app.ui.exportBooks = async request => {
+    calls.push(['export', JSON.parse(JSON.stringify(request))]);
+    if (request.onConflict === undefined) return { planned: true, targetDir: request.targetDir, entries: [], conflicts: [], missing: [] };
+    return { planned: false, targetDir: request.targetDir, exported: [{ bookId: request.bookIds[0], filename: 'Alpha.epub' }], skipped: [], errors: [], missing: [] };
+  };
+  const render = () => r.render(r.exports.LibraryView, { ui: app.ui });
+  let root = render();
+  const more = walk(root).find(node => node.type === 'button' && node.props.className === 'qmr-lib-icon' && String(node.props['aria-label']).includes('Alpha'));
+  more.props.onClick(); root = render();
+  const item = button(root, LIBRARY_MESSAGES.en.catalog.exportBook);
+  await item.props.onClick(); root = render();
+  assert.deepEqual(calls.filter(entry => entry[0] === 'export').map(entry => entry[1]), [
+    { bookIds: ['a'], targetDir: '/tmp/out' },
+    { bookIds: ['a'], targetDir: '/tmp/out', onConflict: 'skip' },
+  ]);
 });

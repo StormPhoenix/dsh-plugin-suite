@@ -570,6 +570,14 @@ export function createDataLayer(options = {}) {
     library = normalizeLibrary({ ...library, tags: snapshot.tags, bookTags: snapshot.bookTags });
   }
 
+  /** 统一导出接口：规划 / 执行书籍源文件导出（宿主半落盘）。 */
+  async function exportBooks(request) {
+    if (host === null) throw new Error('宿主书库未就绪，无法导出');
+    const result = await host.exportBooks(request);
+    if (!result || typeof result !== 'object') throw new Error('导出失败：宿主返回无效结果');
+    return result;
+  }
+
   /** 导出 Markdown 阅读笔记。 */
   async function exportNotes(bookId) {
     const book = library.books.find((entry) => entry.id === bookId);

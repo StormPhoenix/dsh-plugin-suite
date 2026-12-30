@@ -23,5 +23,6 @@ export function remoteHostApi(ctx) {
     readBookBytes: (bookId) => call('readBookBytes', { bookId }),
     highlights: (bookId) => call('highlights', { bookId }),
     exportNotes: (bookId) => call('exportNotes', { bookId }),
+    exportBooks: (request) => call('exportBooks', request),
   };
 }
