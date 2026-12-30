@@ -54,7 +54,7 @@ function HighlightItem({ ui, highlight, bookId, editing, focused }) {
     h('button', {
       key: color,
       type: 'button',
-      className: `qmr-swatch${highlight.color === color ? ' is-active' : ''}`,
+      className: `qmr-swatch qmr-swatch-${color}${highlight.color === color ? ' is-active' : ''}`,
       'aria-label': `${HIGHLIGHT_COLOR_LABELS[color]}色`,
       onClick: () => ui.setHighlightColor(bookId, highlight.id, color),
     }));

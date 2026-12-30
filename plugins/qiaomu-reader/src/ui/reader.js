@@ -123,7 +123,7 @@ function buildTextIndex(container) {
     node = walker.nextNode();
     if (node && text && !text.endsWith(' ')) {
       text += ' ';
-      map.push({ node, offset: 0 });
+      map.push({ node, offset: 0, synthetic: true });
     }
   }
   return { text, map };
@@ -145,25 +145,63 @@ function findRanges(text, needle, limit) {
   return out;
 }
 
-/** 把一个归一化区间包裹成 <mark>，失败返回 null */
-function applyRange(map, range, className, attributes) {
-  const start = map[range.start];
-  const end = map[range.end - 1];
-  if (!start || !end) return null;
-  try {
-    const domRange = document.createRange();
-    domRange.setStart(start.node, start.offset);
-    domRange.setEnd(end.node, end.offset + 1);
-    const mark = document.createElement('mark');
-    mark.className = className;
-    for (const key of Object.keys(attributes || {})) mark.setAttribute(key, attributes[key]);
-    const fragment = domRange.extractContents();
-    mark.appendChild(fragment);
-    domRange.insertNode(mark);
-    return mark;
-  } catch (_error) {
-    return null;
+/**
+ * 把归一化区间拆成按文本节点的连续偏移片段（跳过跨节点补出的合成空格）。
+ * 按文本节点拆分才能保持段落结构：若把 <p> 等块级元素塞进行内 <mark>，
+ * 浏览器不会为块级内容绘制 mark 的背景色。
+ * @param {Array<{node:Text, offset:number, synthetic?:boolean}>} map 归一化文本索引
+ * @param {{start:number, end:number}} range 归一化文本区间（end 不含）
+ * @returns {Array<{node:Text, start:number, end:number}>} 按文本节点的偏移片段（start 含、end 不含）
+ */
+export function rangeSpansOf(map, range) {
+  const spans = new Map();
+  if (!Array.isArray(map) || !range) return [];
+  for (let i = range.start; i < range.end; i += 1) {
+    const entry = map[i];
+    if (!entry || !entry.node || entry.synthetic) continue;
+    const span = spans.get(entry.node);
+    if (span) {
+      if (entry.offset < span.start) span.start = entry.offset;
+      if (entry.offset + 1 > span.end) span.end = entry.offset + 1;
+    } else {
+      spans.set(entry.node, { node: entry.node, start: entry.offset, end: entry.offset + 1 });
+    }
   }
+  return [...spans.values()];
+}
+
+/**
+ * 把一个归一化区间按文本节点包裹成若干行内 <mark>。
+ * @param {Array<{node:Text, offset:number, synthetic?:boolean}>} map 归一化文本索引
+ * @param {{start:number, end:number}} range 归一化文本区间
+ * @param {string} className 标记样式类
+ * @param {object} [attributes] 额外属性
+ * @returns {HTMLElement[]} 生成的 mark 列表
+ */
+function applyRange(map, range, className, attributes) {
+  const marks = [];
+  for (const span of rangeSpansOf(map, range)) {
+    const node = span.node;
+    try {
+      if (!node || !node.parentNode || typeof node.nodeValue !== 'string') continue;
+      const length = node.nodeValue.length;
+      const start = Math.max(0, Math.min(span.start, length));
+      if (start >= length) continue;
+      const end = Math.max(start + 1, Math.min(span.end, length));
+      let target = node;
+      if (start > 0) target = target.splitText(start);
+      if (end - start < target.nodeValue.length) target.splitText(end - start);
+      const mark = document.createElement('mark');
+      mark.className = className;
+      for (const key of Object.keys(attributes || {})) mark.setAttribute(key, attributes[key]);
+      target.parentNode.insertBefore(mark, target);
+      mark.appendChild(target);
+      marks.push(mark);
+    } catch (_error) {
+      /* 单个文本节点失败不影响其它节点着色 */
+    }
+  }
+  return marks;
 }
 
 /**
@@ -179,10 +217,10 @@ export function wrapTextMatches(container, needle, className, attributes) {
   const ranges = findRanges(text, needle, 80);
   const marks = [];
   for (let i = ranges.length - 1; i >= 0; i -= 1) {
-    const mark = applyRange(map, ranges[i], className, attributes);
-    if (mark) marks.push(mark);
+    const created = applyRange(map, ranges[i], className, { ...(attributes || {}), 'data-qmr-hit': String(i) });
+    if (created.length) marks.unshift(...created);
   }
-  return marks.reverse();
+  return marks;
 }
 
 /**
@@ -218,8 +256,8 @@ function wrapHighlights(container, highlights) {
   const marks = [];
   for (const item of plan) {
     const color = item.highlight.color || 'yellow';
-    const mark = applyRange(map, item.range, `qmr-hl qmr-hl-${color}`, { 'data-qmr-hl': String(item.highlight.id || '') });
-    if (mark) marks.push(mark);
+    const created = applyRange(map, item.range, `qmr-hl qmr-hl-${color}`, { 'data-qmr-hl': String(item.highlight.id || '') });
+    if (created.length) marks.push(...created);
   }
   return marks;
 }
@@ -814,47 +852,56 @@ export function ReaderView({ ui, chatApi, SessionProvider, renderSlot }) {
     try {
       clearFocusMarks(flow);
 
-      // 当前搜索命中
+      // 当前搜索命中（同一命中可能拆成多个行内 mark，用 data-qmr-hit 归组）
       let current = null;
       if (searchQuery && String(searchQuery).trim()) {
-        const marks = flow.querySelectorAll('.qm-hit');
+        const groups = new Map();
+        for (const mark of flow.querySelectorAll('.qm-hit')) {
+          const groupKey = mark.getAttribute('data-qmr-hit') ?? '';
+          if (!groups.has(groupKey)) groups.set(groupKey, []);
+          groups.get(groupKey).push(mark);
+        }
         const ordinal = (searchResultsRef.current || [])
           .slice(0, Math.max(0, searchIndex))
           .filter((hit) => hit && Number(hit.chapterIndex) === chapterIndex).length;
-        current = marks[ordinal] || null;
-        if (current) current.classList.add('is-current');
+        const group = [...groups.values()][ordinal] || null;
+        if (group) {
+          for (const mark of group) mark.classList.add('is-current');
+          current = group[0];
+        }
       }
 
       // 划线定位（找不到精确 mark 时回退到与之重叠的 mark，避免「点了没反应」）
       if (focusHighlightId && html && !chapterBusy) {
         const focusKey = `${focusToken}:${focusHighlightId}`;
         const key = String(focusHighlightId).replace(/"/g, '');
-        let target = flow.querySelector(`[data-qmr-hl="${key}"]`);
-        if (!target) {
+        let targets = [...flow.querySelectorAll(`[data-qmr-hl="${key}"]`)];
+        if (!targets.length) {
           const wanted = (highlightsRef.current || []).find((item) => item && String(item.id) === key);
           const needle = String((wanted && wanted.text) || '').replace(/\s+/g, '').slice(0, 6);
           if (needle) {
             for (const mark of flow.querySelectorAll('.qmr-hl')) {
               const markText = String(mark.textContent || '').replace(/\s+/g, '');
               if (markText && (markText.includes(needle) || needle.includes(markText.slice(0, 4)))) {
-                target = mark;
+                const id = mark.getAttribute('data-qmr-hl');
+                targets = id ? [...flow.querySelectorAll(`[data-qmr-hl="${String(id).replace(/"/g, '')}"]`)] : [mark];
                 break;
               }
             }
           }
         }
-        if (target) {
-          target.classList.add('is-focused');
+        if (targets.length) {
+          for (const target of targets) target.classList.add('is-focused');
           if (lastFocusRef.current !== focusKey) {
             lastFocusRef.current = focusKey;
-            revealNode(target);
+            revealNode(targets[0]);
           }
         } else if (lastFocusRef.current !== focusKey) {
           requestAnimationFrame(() => {
-            const settled = flow.querySelector(`[data-qmr-hl="${key}"]`);
-            if (settled) {
-              settled.classList.add('is-focused');
-              revealNode(settled);
+            const settled = [...flow.querySelectorAll(`[data-qmr-hl="${key}"]`)];
+            if (settled.length) {
+              for (const node of settled) node.classList.add('is-focused');
+              revealNode(settled[0]);
             } else if (lastFocusRef.current !== focusKey) {
               ui.toast('这条划线在当前页面找不到对应文字', 'warn');
             }

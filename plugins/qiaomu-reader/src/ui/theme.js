@@ -189,12 +189,11 @@ export function fontStackOf(fontFamily) {
 }
 
 /**
- * 生成挂在阅读器根节点上的 CSS 变量（书页纸张表现）。
- * @param {string} themeId 阅读主题 id
- * @returns {object} React inline style
+ * 生成某个阅读主题的 CSS 变量（书页纸张表现）。
+ * @param {object} theme 主题定义
+ * @returns {object} CSS 变量表
  */
-export function readerThemeVars(themeId) {
-  const theme = READER_THEMES[themeId] || READER_THEMES.paper;
+function themeVarsOf(theme) {
   return {
     '--qmr-paper': theme.bg,
     '--qmr-ink': theme.text,
@@ -211,8 +210,26 @@ export function readerThemeVars(themeId) {
   };
 }
 
+/**
+ * 生成挂在阅读器根节点上的 CSS 变量（书页纸张表现）。
+ * @param {string} themeId 阅读主题 id
+ * @returns {object} React inline style
+ */
+export function readerThemeVars(themeId) {
+  const theme = READER_THEMES[themeId] || READER_THEMES.paper;
+  return themeVarsOf(theme);
+}
+
+/** 把主题变量同时写进样式表：部分嵌入环境下内联 style 可能不生效。 */
+function themeCss() {
+  return Object.values(READER_THEMES)
+    .map((theme) => `.qmr-reader[data-qmr-theme="${theme.id}"]{${Object.entries(themeVarsOf(theme)).map(([name, value]) => `${name}:${value}`).join(';')}}`)
+    .join('\n');
+}
+
 /** 组件级样式表。只用 --dsw-alias-* / --dsw-specific-* 令牌，书页部分用 --qmr-* 读书主题变量。 */
 export const UI_CSS = `
+${themeCss()}
 .qmr-tag-backdrop.qmr-overlay{z-index:9100;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 80%,transparent)}
 .qmr-tag-dialog{box-sizing:border-box;display:flex;flex-direction:column;gap:14px;width:440px;max-width:100%;max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:400}
 .qmr-tag-dialog *{box-sizing:border-box}
@@ -441,7 +458,7 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-page-flow{flex:0 0 auto;height:100%;overflow-wrap:break-word;word-break:break-word}
 .qmr-flow-scroll .qmr-page-flow{height:auto;min-height:100%;column-width:auto!important;transform:none!important}
 .qmr-paper-body{color:var(--qmr-ink);font-family:var(--qmr-font,Georgia,serif);margin:0}
-.qmr-paper-body ::selection{background:var(--qmr-selection)}
+.qmr-paper-body ::selection{background:var(--qmr-selection,rgba(82,103,117,.25))}
 .qmr-paper-body p,.qmr-paper-body div,.qmr-paper-body li,.qmr-paper-body dd,.qmr-paper-body dt{margin:0 0 .85em}
 .qmr-paper-body h1,.qmr-paper-body h2,.qmr-paper-body h3,.qmr-paper-body h4{margin:1.1em 0 .6em;line-height:1.35;font-weight:600}
 .qmr-paper-body h1{font-size:1.5em}.qmr-paper-body h2{font-size:1.3em}.qmr-paper-body h3{font-size:1.15em}
@@ -455,7 +472,7 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-pdf-sheet img{display:block;width:100%;height:100%;max-width:none;object-fit:fill;margin:0;border-radius:0}
 .qmr-pdf-text-layer{position:absolute;inset:0;overflow:hidden}
 .qmr-pdf-text-layer span{position:absolute;display:block;white-space:pre;color:transparent;line-height:1;user-select:text}
-.qmr-pdf-text-layer span::selection{background:var(--qmr-selection);color:transparent}
+.qmr-pdf-text-layer span::selection{background:var(--qmr-selection,rgba(82,103,117,.25));color:transparent}
 .qmr-pdf-text-layer mark.qmr-hl,.qmr-pdf-text-layer mark.qm-hit{color:transparent;padding:0;mix-blend-mode:multiply}
 .qmr-txt-body{max-width:none;margin:0}
 .qmr-reader-pdf .qmr-page-viewport{overflow:auto;overscroll-behavior:contain}
@@ -485,10 +502,10 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-chapter-loading{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:3;padding:2px 10px;
   border-radius:999px;font-size:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
 .qmr-hl{border:0;outline:none;box-shadow:none;color:inherit;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone;cursor:pointer}
-.qmr-hl-yellow{background:var(--qmr-hl-yellow)}
-.qmr-hl-green{background:var(--qmr-hl-green)}
-.qmr-hl-blue{background:var(--qmr-hl-blue)}
-.qmr-hl-pink{background:var(--qmr-hl-pink)}
+.qmr-hl-yellow{background:var(--qmr-hl-yellow,rgba(255,206,64,.55))}
+.qmr-hl-green{background:var(--qmr-hl-green,rgba(118,214,108,.5))}
+.qmr-hl-blue{background:var(--qmr-hl-blue,rgba(96,165,250,.5))}
+.qmr-hl-pink{background:var(--qmr-hl-pink,rgba(248,123,168,.5))}
 .qmr-hl.is-focused{border:0;outline:none;box-shadow:none}
 .qm-hit,.qmr-mark{background:var(--qmr-hl-yellow,rgba(255,206,64,.6));color:inherit;border-radius:2px;padding:0 1px}
 .qm-hit.is-current,.qmr-mark.is-current{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;
@@ -603,6 +620,10 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-hl-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 .qmr-swatches{display:inline-flex;gap:4px;align-items:center}
 .qmr-swatch{width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-l2);cursor:pointer}
+.qmr-swatch-yellow{background:var(--qmr-hl-yellow,rgba(255,206,64,.9))}
+.qmr-swatch-green{background:var(--qmr-hl-green,rgba(118,214,108,.9))}
+.qmr-swatch-blue{background:var(--qmr-hl-blue,rgba(96,165,250,.9))}
+.qmr-swatch-pink{background:var(--qmr-hl-pink,rgba(248,123,168,.9))}
 .qmr-swatch.is-active{box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
 .qmr-textarea{width:100%;min-height:64px;padding:8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);
   background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.6;resize:vertical}

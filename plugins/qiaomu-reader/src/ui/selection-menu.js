@@ -70,7 +70,7 @@ export function SelectionMenu({ ui, selection, onHighlight, onNote, onAsk }) {
     h('button', {
       key: item,
       type: 'button',
-      className: `qmr-swatch${composing && color === item ? ' is-active' : ''}`,
+      className: `qmr-swatch qmr-swatch-${item}${composing && color === item ? ' is-active' : ''}`,
       style: { background: highlightPaint(themeId, item) },
       'aria-label': composing ? `批注颜色：${HIGHLIGHT_COLOR_LABELS[item]}` : `${HIGHLIGHT_COLOR_LABELS[item]}色划线`,
       'aria-pressed': composing ? color === item : undefined,

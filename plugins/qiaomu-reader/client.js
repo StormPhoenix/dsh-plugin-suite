@@ -103288,8 +103288,7 @@ function highlightPaint(themeId, color) {
 function fontStackOf(fontFamily) {
   return READER_FONT_STACKS[fontFamily] || READER_FONT_STACKS.serif;
 }
-function readerThemeVars(themeId) {
-  const theme = READER_THEMES[themeId] || READER_THEMES.paper;
+function themeVarsOf(theme) {
   return {
     "--qmr-paper": theme.bg,
     "--qmr-ink": theme.text,
@@ -103305,7 +103304,15 @@ function readerThemeVars(themeId) {
     "--qmr-hl-pink": theme.paints.pink
   };
 }
+function readerThemeVars(themeId) {
+  const theme = READER_THEMES[themeId] || READER_THEMES.paper;
+  return themeVarsOf(theme);
+}
+function themeCss() {
+  return Object.values(READER_THEMES).map((theme) => `.qmr-reader[data-qmr-theme="${theme.id}"]{${Object.entries(themeVarsOf(theme)).map(([name, value]) => `${name}:${value}`).join(";")}}`).join("\n");
+}
 var UI_CSS = `
+${themeCss()}
 .qmr-tag-backdrop.qmr-overlay{z-index:9100;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 80%,transparent)}
 .qmr-tag-dialog{box-sizing:border-box;display:flex;flex-direction:column;gap:14px;width:440px;max-width:100%;max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:400}
 .qmr-tag-dialog *{box-sizing:border-box}
@@ -103534,7 +103541,7 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-page-flow{flex:0 0 auto;height:100%;overflow-wrap:break-word;word-break:break-word}
 .qmr-flow-scroll .qmr-page-flow{height:auto;min-height:100%;column-width:auto!important;transform:none!important}
 .qmr-paper-body{color:var(--qmr-ink);font-family:var(--qmr-font,Georgia,serif);margin:0}
-.qmr-paper-body ::selection{background:var(--qmr-selection)}
+.qmr-paper-body ::selection{background:var(--qmr-selection,rgba(82,103,117,.25))}
 .qmr-paper-body p,.qmr-paper-body div,.qmr-paper-body li,.qmr-paper-body dd,.qmr-paper-body dt{margin:0 0 .85em}
 .qmr-paper-body h1,.qmr-paper-body h2,.qmr-paper-body h3,.qmr-paper-body h4{margin:1.1em 0 .6em;line-height:1.35;font-weight:600}
 .qmr-paper-body h1{font-size:1.5em}.qmr-paper-body h2{font-size:1.3em}.qmr-paper-body h3{font-size:1.15em}
@@ -103548,7 +103555,7 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-pdf-sheet img{display:block;width:100%;height:100%;max-width:none;object-fit:fill;margin:0;border-radius:0}
 .qmr-pdf-text-layer{position:absolute;inset:0;overflow:hidden}
 .qmr-pdf-text-layer span{position:absolute;display:block;white-space:pre;color:transparent;line-height:1;user-select:text}
-.qmr-pdf-text-layer span::selection{background:var(--qmr-selection);color:transparent}
+.qmr-pdf-text-layer span::selection{background:var(--qmr-selection,rgba(82,103,117,.25));color:transparent}
 .qmr-pdf-text-layer mark.qmr-hl,.qmr-pdf-text-layer mark.qm-hit{color:transparent;padding:0;mix-blend-mode:multiply}
 .qmr-txt-body{max-width:none;margin:0}
 .qmr-reader-pdf .qmr-page-viewport{overflow:auto;overscroll-behavior:contain}
@@ -103578,10 +103585,10 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-chapter-loading{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:3;padding:2px 10px;
   border-radius:999px;font-size:12px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
 .qmr-hl{border:0;outline:none;box-shadow:none;color:inherit;border-radius:2px;padding:0;box-decoration-break:clone;-webkit-box-decoration-break:clone;cursor:pointer}
-.qmr-hl-yellow{background:var(--qmr-hl-yellow)}
-.qmr-hl-green{background:var(--qmr-hl-green)}
-.qmr-hl-blue{background:var(--qmr-hl-blue)}
-.qmr-hl-pink{background:var(--qmr-hl-pink)}
+.qmr-hl-yellow{background:var(--qmr-hl-yellow,rgba(255,206,64,.55))}
+.qmr-hl-green{background:var(--qmr-hl-green,rgba(118,214,108,.5))}
+.qmr-hl-blue{background:var(--qmr-hl-blue,rgba(96,165,250,.5))}
+.qmr-hl-pink{background:var(--qmr-hl-pink,rgba(248,123,168,.5))}
 .qmr-hl.is-focused{border:0;outline:none;box-shadow:none}
 .qm-hit,.qmr-mark{background:var(--qmr-hl-yellow,rgba(255,206,64,.6));color:inherit;border-radius:2px;padding:0 1px}
 .qm-hit.is-current,.qmr-mark.is-current{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;
@@ -103696,6 +103703,10 @@ button.qmr-tag-badge:hover:not(:disabled){border-color:var(--qmr-tag-tone,var(--
 .qmr-hl-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 .qmr-swatches{display:inline-flex;gap:4px;align-items:center}
 .qmr-swatch{width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-l2);cursor:pointer}
+.qmr-swatch-yellow{background:var(--qmr-hl-yellow,rgba(255,206,64,.9))}
+.qmr-swatch-green{background:var(--qmr-hl-green,rgba(118,214,108,.9))}
+.qmr-swatch-blue{background:var(--qmr-hl-blue,rgba(96,165,250,.9))}
+.qmr-swatch-pink{background:var(--qmr-hl-pink,rgba(248,123,168,.9))}
 .qmr-swatch.is-active{box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
 .qmr-textarea{width:100%;min-height:64px;padding:8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);
   background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.6;resize:vertical}
@@ -105863,7 +105874,7 @@ function SelectionMenu({ ui, selection, onHighlight, onNote, onAsk }) {
   const swatches = HIGHLIGHT_COLORS2.map((item) => h7("button", {
     key: item,
     type: "button",
-    className: `qmr-swatch${composing && color === item ? " is-active" : ""}`,
+    className: `qmr-swatch qmr-swatch-${item}${composing && color === item ? " is-active" : ""}`,
     style: { background: highlightPaint(themeId, item) },
     "aria-label": composing ? `\u6279\u6CE8\u989C\u8272\uFF1A${HIGHLIGHT_COLOR_LABELS2[item]}` : `${HIGHLIGHT_COLOR_LABELS2[item]}\u8272\u5212\u7EBF`,
     "aria-pressed": composing ? color === item : void 0,
@@ -106121,7 +106132,7 @@ function HighlightItem({ ui, highlight, bookId, editing, focused }) {
   const swatches = HIGHLIGHT_COLORS2.map((color) => h9("button", {
     key: color,
     type: "button",
-    className: `qmr-swatch${highlight.color === color ? " is-active" : ""}`,
+    className: `qmr-swatch qmr-swatch-${color}${highlight.color === color ? " is-active" : ""}`,
     "aria-label": `${HIGHLIGHT_COLOR_LABELS2[color]}\u8272`,
     onClick: () => ui.setHighlightColor(bookId, highlight.id, color)
   }));
@@ -106868,7 +106879,7 @@ function buildTextIndex(container) {
     node = walker.nextNode();
     if (node && text2 && !text2.endsWith(" ")) {
       text2 += " ";
-      map.push({ node, offset: 0 });
+      map.push({ node, offset: 0, synthetic: true });
     }
   }
   return { text: text2, map };
@@ -106887,34 +106898,55 @@ function findRanges(text2, needle, limit) {
   }
   return out;
 }
-function applyRange(map, range, className, attributes) {
-  const start = map[range.start];
-  const end = map[range.end - 1];
-  if (!start || !end) return null;
-  try {
-    const domRange = document.createRange();
-    domRange.setStart(start.node, start.offset);
-    domRange.setEnd(end.node, end.offset + 1);
-    const mark = document.createElement("mark");
-    mark.className = className;
-    for (const key of Object.keys(attributes || {})) mark.setAttribute(key, attributes[key]);
-    const fragment = domRange.extractContents();
-    mark.appendChild(fragment);
-    domRange.insertNode(mark);
-    return mark;
-  } catch (_error) {
-    return null;
+function rangeSpansOf(map, range) {
+  const spans = /* @__PURE__ */ new Map();
+  if (!Array.isArray(map) || !range) return [];
+  for (let i = range.start; i < range.end; i += 1) {
+    const entry = map[i];
+    if (!entry || !entry.node || entry.synthetic) continue;
+    const span = spans.get(entry.node);
+    if (span) {
+      if (entry.offset < span.start) span.start = entry.offset;
+      if (entry.offset + 1 > span.end) span.end = entry.offset + 1;
+    } else {
+      spans.set(entry.node, { node: entry.node, start: entry.offset, end: entry.offset + 1 });
+    }
   }
+  return [...spans.values()];
+}
+function applyRange(map, range, className, attributes) {
+  const marks = [];
+  for (const span of rangeSpansOf(map, range)) {
+    const node = span.node;
+    try {
+      if (!node || !node.parentNode || typeof node.nodeValue !== "string") continue;
+      const length = node.nodeValue.length;
+      const start = Math.max(0, Math.min(span.start, length));
+      if (start >= length) continue;
+      const end = Math.max(start + 1, Math.min(span.end, length));
+      let target = node;
+      if (start > 0) target = target.splitText(start);
+      if (end - start < target.nodeValue.length) target.splitText(end - start);
+      const mark = document.createElement("mark");
+      mark.className = className;
+      for (const key of Object.keys(attributes || {})) mark.setAttribute(key, attributes[key]);
+      target.parentNode.insertBefore(mark, target);
+      mark.appendChild(target);
+      marks.push(mark);
+    } catch (_error) {
+    }
+  }
+  return marks;
 }
 function wrapTextMatches(container, needle, className, attributes) {
   const { text: text2, map } = buildTextIndex(container);
   const ranges = findRanges(text2, needle, 80);
   const marks = [];
   for (let i = ranges.length - 1; i >= 0; i -= 1) {
-    const mark = applyRange(map, ranges[i], className, attributes);
-    if (mark) marks.push(mark);
+    const created = applyRange(map, ranges[i], className, { ...attributes || {}, "data-qmr-hit": String(i) });
+    if (created.length) marks.unshift(...created);
   }
-  return marks.reverse();
+  return marks;
 }
 function wrapHighlights(container, highlights) {
   const { text: text2, map } = buildTextIndex(container);
@@ -106943,8 +106975,8 @@ function wrapHighlights(container, highlights) {
   const marks = [];
   for (const item of plan) {
     const color = item.highlight.color || "yellow";
-    const mark = applyRange(map, item.range, `qmr-hl qmr-hl-${color}`, { "data-qmr-hl": String(item.highlight.id || "") });
-    if (mark) marks.push(mark);
+    const created = applyRange(map, item.range, `qmr-hl qmr-hl-${color}`, { "data-qmr-hl": String(item.highlight.id || "") });
+    if (created.length) marks.push(...created);
   }
   return marks;
 }
@@ -107500,40 +107532,49 @@ function ReaderView({ ui, chatApi, SessionProvider, renderSlot }) {
       clearFocusMarks(flow);
       let current = null;
       if (searchQuery && String(searchQuery).trim()) {
-        const marks = flow.querySelectorAll(".qm-hit");
+        const groups = /* @__PURE__ */ new Map();
+        for (const mark of flow.querySelectorAll(".qm-hit")) {
+          const groupKey = mark.getAttribute("data-qmr-hit") ?? "";
+          if (!groups.has(groupKey)) groups.set(groupKey, []);
+          groups.get(groupKey).push(mark);
+        }
         const ordinal = (searchResultsRef.current || []).slice(0, Math.max(0, searchIndex)).filter((hit) => hit && Number(hit.chapterIndex) === chapterIndex).length;
-        current = marks[ordinal] || null;
-        if (current) current.classList.add("is-current");
+        const group = [...groups.values()][ordinal] || null;
+        if (group) {
+          for (const mark of group) mark.classList.add("is-current");
+          current = group[0];
+        }
       }
       if (focusHighlightId && html && !chapterBusy) {
         const focusKey = `${focusToken}:${focusHighlightId}`;
         const key = String(focusHighlightId).replace(/"/g, "");
-        let target = flow.querySelector(`[data-qmr-hl="${key}"]`);
-        if (!target) {
+        let targets = [...flow.querySelectorAll(`[data-qmr-hl="${key}"]`)];
+        if (!targets.length) {
           const wanted = (highlightsRef.current || []).find((item) => item && String(item.id) === key);
           const needle = String(wanted && wanted.text || "").replace(/\s+/g, "").slice(0, 6);
           if (needle) {
             for (const mark of flow.querySelectorAll(".qmr-hl")) {
               const markText = String(mark.textContent || "").replace(/\s+/g, "");
               if (markText && (markText.includes(needle) || needle.includes(markText.slice(0, 4)))) {
-                target = mark;
+                const id = mark.getAttribute("data-qmr-hl");
+                targets = id ? [...flow.querySelectorAll(`[data-qmr-hl="${String(id).replace(/"/g, "")}"]`)] : [mark];
                 break;
               }
             }
           }
         }
-        if (target) {
-          target.classList.add("is-focused");
+        if (targets.length) {
+          for (const target of targets) target.classList.add("is-focused");
           if (lastFocusRef.current !== focusKey) {
             lastFocusRef.current = focusKey;
-            revealNode(target);
+            revealNode(targets[0]);
           }
         } else if (lastFocusRef.current !== focusKey) {
           requestAnimationFrame(() => {
-            const settled = flow.querySelector(`[data-qmr-hl="${key}"]`);
-            if (settled) {
-              settled.classList.add("is-focused");
-              revealNode(settled);
+            const settled = [...flow.querySelectorAll(`[data-qmr-hl="${key}"]`)];
+            if (settled.length) {
+              for (const node of settled) node.classList.add("is-focused");
+              revealNode(settled[0]);
             } else if (lastFocusRef.current !== focusKey) {
               ui.toast("\u8FD9\u6761\u5212\u7EBF\u5728\u5F53\u524D\u9875\u9762\u627E\u4E0D\u5230\u5BF9\u5E94\u6587\u5B57", "warn");
             }
